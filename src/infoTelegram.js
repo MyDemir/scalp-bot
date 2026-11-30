@@ -56,31 +56,17 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
   const SECTIONS = [
-    { id: 'rsi', title: '📊 RSI kartı', keys: ['rsiMin', 'rsiMin2', 'strongRsi', 'rsiEntryMax', 'minTFs', 'rsiPeriod', 'resetRsi', 'seriesBursts', 'seriesMinRsi15m', 'setupCards'],
-      sum: v => `eşik ${v.rsiMin} · ${v.minTFs}/3 dilim · RSI(${v.rsiPeriod}) · seri 15m≥${v.seriesMinRsi15m ?? 85} · ⭐ kurulum ${v.setupCards !== false ? 'açık' : 'kapalı'}` },
-    { id: 'lvl', title: '🎯 Direnç ve kırılım', keys: ['levelRequired', 'levelMaxPct', 'dipBelowPct', 'dipAbovePct', 'sfpAbovePct', 'confluencePct', 'levelsSwing', 'swingBars', 'zoneTouches', 'levelsFib', 'levelsWeeklyZone', 'sfpCards', 'sfpBars', 'discoveryCards'],
-      sum: v => `${v.levelRequired ? 'şart açık' : 'şart kapalı'} · %${v.levelMaxPct} içinde · haftalık bölge ${v.levelsWeeklyZone ? 'açık' : 'kapalı'} · SFP ${v.sfpCards ? 'açık' : 'kapalı'}` },
-    { id: 'grd', title: '🏅 Derece ve kontrol listesi', keys: ['gradeBy', 'gradeRsi1h', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsi1hMax', 'gradeRsi4hMax', 'gradeRunawayMax', 'gradeNoLevelMax', 'grade2Min', 'grade3Min', 'grade4Min', 'sepPct2', 'sepPct5', 'sepPct10', 'confRsi', 'sepATR', 'sepRequired', 'confRequired', 'macdRequired'],
-      sum: v => (v.gradeBy === 'liste' ? `liste: 🔴🔴≥${v.grade2Min} · 🔴🔴🔴≥${v.grade3Min} · 🔴🔴🔴🔴≥${v.grade4Min ?? 7} (9 madde)`
-        : `7 şart: ayrışma ≥ %${v.sepPct2 ?? 3} · 1s RSI ${v.gradeRsi1h ?? 80}–${v.gradeRsi1hMax ?? 88} · 15dk RSI ≥ ${v.gradeRsi15m ?? 85} · 5dk ATR ≥ %${v.gradeAtr5Pct ?? 1.2} · 3dk RSI ≥ ${v.gradeRsi3m ?? 90} · 5dk MACD zayıf ${v.gradeMacd5m === false ? 'kapalı' : 'açık'} · 5dk Stoch aşağı ${v.gradeStoch5m === false ? 'kapalı' : 'açık'} (her biri +1 daire, en fazla 4) · kaçak pompa (1s ≥ ${v.gradeRsi1hMax ?? 88} / 4s ≥ ${v.gradeRsi4hMax ?? 80}) en fazla ${v.gradeRunawayMax ?? 2} · dirençsiz en fazla ${v.gradeNoLevelMax ?? 3}`) },
-    { id: 'vol', title: '📦 Hacimli mum', keys: ['burstPct1', 'burstPct2', 'volMult', 'volAvgN', 'takerBuyPct', 'takerSellPct', 'volGrade2X', 'dirGrade3Pct', 'windowMin', 'shortWindowMin'],
-      sum: v => `gövde ≥ %${v.burstPct1} · hacim ≥ ${v.volMult}×` },
-    { id: 'mov', title: '⚡ Hareket', keys: ['moveAlertPct'],
-      sum: v => (v.moveAlertPct > 0 ? `1 dk ≥ %${v.moveAlertPct} → RSI kartına eklenir` : 'kapalı') },
-    { id: 'snd', title: '🔔 Bildirim', keys: ['cardSound'],
-      sum: v => `kart ${v.cardSound ? 'sesli' : 'sessiz'}` },
-    { id: 'cht', title: '🖼 Grafik', keys: ['chart', 'chartTf', 'chartFib', 'chartIchi', 'chartMinTouches'],
+    { id: 'rsi', title: '📊 Kart', keys: ['rsiMin', 'minTFs', 'seriesBursts', 'setupCards', 'cardSound', 'moveAlertPct'],
+      sum: v => `eşik ${v.rsiMin} · ${v.minTFs}/3 dilim · seri ${v.seriesBursts ? 'açık' : 'kapalı'} · ⭐ kurulum ${v.setupCards !== false ? 'açık' : 'kapalı'} · kart ${v.cardSound ? 'sesli' : 'sessiz'} · ⚡ ${v.moveAlertPct > 0 ? `1 dk ≥ %${v.moveAlertPct}` : 'kapalı'}` },
+    { id: 'lvl', title: '🎯 Direnç', keys: ['levelRequired', 'levelMaxPct', 'sfpCards', 'discoveryCards', 'levelsWeeklyZone', 'levelsFib'],
+      sum: v => `${v.levelRequired ? 'şart açık' : 'şart kapalı'} · %${v.levelMaxPct} içinde · haftalık bölge ${v.levelsWeeklyZone ? 'açık' : 'kapalı'} · Fib ${v.levelsFib ? 'açık' : 'kapalı'} · SFP ${v.sfpCards ? 'açık' : 'kapalı'} · fiyat keşfi ${v.discoveryCards ? 'açık' : 'kapalı'}` },
+    { id: 'grd', title: '🏅 Derece', keys: ['gradeRsi1h', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'sepPct2', 'gradeRsi1hMax'],
+      sum: v => `7 şart: ayrışma ≥ %${v.sepPct2 ?? 3} · 1s RSI ${v.gradeRsi1h ?? 80}–${v.gradeRsi1hMax ?? 88} · 15dk RSI ≥ ${v.gradeRsi15m ?? 85} · 5dk ATR ≥ %${v.gradeAtr5Pct ?? 1.2} · 3dk RSI ≥ ${v.gradeRsi3m ?? 90} · 5dk MACD zayıf ${v.gradeMacd5m === false ? 'kapalı' : 'açık'} · 5dk Stoch aşağı ${v.gradeStoch5m === false ? 'kapalı' : 'açık'} (her biri +1 daire, en fazla 4) · kaçak pompa (1s ≥ ${v.gradeRsi1hMax ?? 88} / 4s ≥ ${v.gradeRsi4hMax ?? 80}) en fazla ${v.gradeRunawayMax ?? 2} · dirençsiz en fazla ${v.gradeNoLevelMax ?? 3}` },
+    { id: 'cht', title: '🖼 Grafik', keys: ['chart', 'chartTf'],
       sum: v => (v.chart ? `RSI kartı · ${v.chartTf}${v.chartIchi ? ' · Ichimoku' : ''}${v.chartFib ? ' · Fibonacci' : ''}` : 'kapalı') },
-    { id: 'flw', title: '🌊 Akış (/akis)', keys: ['flowK', 'flowCvdPct', 'flowPricePct', 'flowStrongX', 'flowWeakX', 'flowBuyPct', 'flowSellPct', 'flowBigPct', 'flowBigMinUsd'],
-      sum: v => `son ${v.flowK} pencere · CVD ±%${v.flowCvdPct} · fiyat ±%${v.flowPricePct} · 🐋 günlük hacmin %${v.flowBigPct} (≥ ${v.flowBigMinUsd} $)` },
     { id: 'uni', title: '🌐 İzlenen coinler', keys: ['minVolumeM', 'tradfi'],
       sum: v => `24s hacim ≥ ${v.minVolumeM}M $ · hisse/emtia ${v.tradfi ? 'açık' : 'kapalı'}` },
   ];
-  {
-    const used = new Set(SECTIONS.flatMap(x => x.keys));
-    const rest = defs.filter(d => d.menu !== false && !used.has(d.key)).map(d => d.key);
-    if (rest.length) SECTIONS.push({ id: 'etc', title: '🧩 Diğer', keys: rest, sum: () => `${rest.length} ayar` });
-  }
   const SEC = Object.fromEntries(SECTIONS.map(x => [x.id, x]));
   const secOf = key => SECTIONS.find(x => x.keys.includes(key));
   const val = (d, v) => (d.type === 'bool' ? (v ? 'açık' : 'kapalı') : String(v));
@@ -115,7 +101,7 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
     const v = settings.get();
     const lines = x.keys.map(k => `• ${esc(DEF[k].label)}: <b>${esc(val(DEF[k], v[k]))}</b>`);
     let extra = '';
-    if (id === 'cht') extra = `\n\nIchimoku: ${v.ichiTenkan}/${v.ichiKijun}/${v.ichiChikou}/${v.ichiSenkouB}/${v.ichiShift} — değiştirmek için <code>/ayar ichiTenkan 9</code> gibi`;
+    if (id === 'cht') extra = `\n\nFibonacci ${v.chartFib ? 'açık' : 'kapalı'} · Ichimoku ${v.chartIchi ? 'açık' : 'kapalı'} — değiştirmek için <code>/ayar chartFib kapat</code> · <code>/ayar chartIchi kapat</code>\nIchimoku: ${v.ichiTenkan}/${v.ichiKijun}/${v.ichiChikou}/${v.ichiSenkouB}/${v.ichiShift} — değiştirmek için <code>/ayar ichiTenkan 9</code> gibi`;
     const text = `⚙️ <b>${x.title}</b>\n\n${lines.join('\n')}${extra}\n\nDeğiştirmek istediğin ayara dokun.\n${ADMIN_NOTE}`;
     const btns = x.keys.map(k => {
       const d = DEF[k];
@@ -257,30 +243,41 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
 
 /ayarlar — ayarları gör / butonlarla değiştir
 /ayar anahtar değer — tek ayarı değiştir (ör. <code>/ayar rsiMin 95</code>) · <code>/ayar sifirla</code>
+/ayar liste — (yönetici) menüde olmayanlar dahil tüm ayarlar ve güncel değerleri
 /coin ETH — coinin anlık durumu (şart aranmaz)
-/sustur ETH [dk] — coini sustur (varsayılan 60 dk) · /ac ETH
-/sessiz — susturulanlar
+/sustur [ETH [dk]] — argümansız: susturulanlar · ETH [dk]: sustur (varsayılan 60 dk) · ETH 0: susturmayı aç
 /takip [ETH] — takip listesi / ekle-çıkar (takip edilenlerin kartları sesli gelir)
 /gecmis ETH [adet] — coinin son kartları ve sonrasında fiyat
 /akis [ETH] — spot/futures alım-satım akışı 1s/4s/günlük/haftalık/aylık ve Toplanıyor/Dağıtım etiketi · argümansız: son etiket değişiklikleri
 /istatistik [gün] — kart sınıfları ve sonrasında fiyat (varsayılan 7 gün)
 /seviye [gün] [ad] — dirence alttan temastan sonraki 60 dk: geri çekilme, 3dk EMA21'e dönüş, kırılım (ör. <code>/seviye 7 fib</code>)
-/kacan [gün] — düşüş defteri: pompa tepesinden düşüşler, kartlı/kartsız, kartsızlarda eksik şart
-/teyit [gün] — teyit adayları: her pompa tepe adayında hangi durum varken daha sık düştü (varken / yokken düşüş oranı)
+/tepe [gün] — düşüş defteri: pompa tepesinden düşüşler, kartlı/kartsız, kartsızlarda eksik şart
+/tepe teyit [gün] — teyit adayları: her pompa tepe adayında hangi durum varken daha sık düştü (varken / yokken düşüş oranı)
 /disaaktar [gün] — (yönetici) istatistik verisi CSV olarak özelden: düşüşler, kartlar, temaslar, dipler, destekler, akış
 /haftalik — (yönetici) haftalık dosyanın ön izlemesi özelden (silmez). Asıl dosya her Pazartesi 03:01'de gruba gider ve veritabanı temizlenir
 /konu [ad] — konulu grupta yönlendirme (konunun içinde yaz: /konu kart · /konu sistem · /konu kart3 · /konu backtest · /konu rapor)
 /durum — bot durumu
-/benkimim — Telegram kullanıcı ID'n
-/adminyenile — Telegram grubunun yönetici listesini canlı yenile ve doğrula
+
+<i>Yönetici notu: /adminyenile — Telegram yönetici listesini canlı yenile · /benkimim — Telegram kullanıcı ID'n</i>
 
 <b>Derece daireleri</b>
-Kart (varsayılan): daireler hep 🔴 = short olgunluğu; 1 + sağlanan şart — EMA21 ayrışma · 1s RSI ${settings.get().gradeRsi1h ?? 80}–${settings.get().gradeRsi1hMax ?? 88} · 15dk RSI ≥ ${settings.get().gradeRsi15m ?? 85} · 5dk ATR ≥ %${settings.get().gradeAtr5Pct ?? 1.2} · 3dk RSI ≥ ${settings.get().gradeRsi3m ?? 90} · 5dk MACD zayıflıyor · 5dk Stoch RSI aşağı kesişim (en fazla 4); kaçak pompada (1s ≥ ${settings.get().gradeRsi1hMax ?? 88} ya da 4s ≥ ${settings.get().gradeRsi4hMax ?? 80}) en fazla ${settings.get().gradeRunawayMax ?? 2}, direnç yoksa en fazla ${settings.get().gradeNoLevelMax ?? 3} (🔴🔴🔴 ve üstü sesli). Kaçak pompa, 15 dk yön ve 3dk/5dk RSI ≥ ${settings.get().strongRsi} (🔥) yalnız Detay'da
-Kart (gradeBy = liste): kurulum kontrol listesi skoru (9 madde: günlük/haftalık direnç, çakışan direnç, 3m/5m RSI ${settings.get().strongRsi}–${settings.get().rsiEntryMax}, 15m ≥ ${settings.get().strongRsi}, 5m+15m ≥ ${settings.get().strongRsi}, 1h/4h ≥ ${settings.get().confRsi}, kademeli EMA21 ayrışma, ≥2 negatif tepe, MACD 3m/5m sat kesişimi) — 🔴 &lt; ${settings.get().grade2Min} · 🔴🔴 ≥ ${settings.get().grade2Min} · 🔴🔴🔴 ≥ ${settings.get().grade3Min} · 🔴🔴🔴🔴 ≥ ${settings.get().grade4Min ?? 7} (sesli)
+Kart: daireler hep 🔴 = short olgunluğu; 1 + sağlanan şart — EMA21 ayrışma · 1s RSI ${settings.get().gradeRsi1h ?? 80}–${settings.get().gradeRsi1hMax ?? 88} · 15dk RSI ≥ ${settings.get().gradeRsi15m ?? 85} · 5dk ATR ≥ %${settings.get().gradeAtr5Pct ?? 1.2} · 3dk RSI ≥ ${settings.get().gradeRsi3m ?? 90} · 5dk MACD zayıflıyor · 5dk Stoch RSI aşağı kesişim (en fazla 4); kaçak pompada (1s ≥ ${settings.get().gradeRsi1hMax ?? 88} ya da 4s ≥ ${settings.get().gradeRsi4hMax ?? 80}) en fazla ${settings.get().gradeRunawayMax ?? 2}, direnç yoksa en fazla ${settings.get().gradeNoLevelMax ?? 3} (🔴🔴🔴 ve üstü sesli). Kaçak pompa, 15 dk yön ve 3dk/5dk RSI ≥ ${settings.get().strongRsi} (🔥) yalnız Detay'da
 Hacimli mum / ⚡: 1 daire temel · 2 daire hacim ≥ ${settings.get().volGrade2X}× · 3 daire + yön uyumu ≥ %${settings.get().dirGrade3Pct} — 🟢 alış/yükseliş · 🔴 satış/düşüş · ⚪ nötr
 RSI periyodu: ${settings.get().rsiPeriod}
 
 Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesinde RSI ≥ <b>${settings.get().rsiMin}</b>${settings.get().levelRequired ? ` ve fiyatın üstünde en fazla <b>%${settings.get().levelMaxPct}</b> uzakta bir seviye (4h/1d MA200 · EMA200 · 30 günlük tepe)` : ''}. Kontrol: 3m/5m/15m kapanışları + hacimli her 1m mum. Önceki karttan bu yana yeni veri yoksa kart gitmez.${settings.get().seriesBursts ? ' Seri sürerken (15m RSI ' + (settings.get().seriesMinRsi15m ?? 85) + ' üzerinde) gelen hacimli mumlar şart aranmadan kart olur (#SERI).' : ''}${settings.get().setupCards !== false ? '\n\n⭐ Kurulum (#KURULUM): pompa tepe adayında v3 puanı S ≥ 4/5 (1dk RSI ≥85 · 15dk BB %B>1 · 5dk Stoch aşağı · 3dk hacim ≥3 kat · short likidasyon) ve pompa ≥ %5 ise, pompadaki ilk aday için sesli kart; aynı mumda kart varsa ona ⭐ eklenir. Kapatmak: <code>/ayar setupCards false</code>' : ''}${settings.get().moveAlertPct > 0 ? `\n\n⚡ İzlenen coinde 1 dakikada ≥ %${settings.get().moveAlertPct} fiyat değişimi: RSI şartı sağlanıyorsa RSI kartına eklenir; bugünkü ▲/▼ sayısı 📋 Detay'da.` : ''}`.trim();
+
+  /** /ayar liste: tüm anahtarlar (menüdekiler + gizli), kısa ad ve güncel değer; 4000 karakteri aşmaz */
+  function settingsList() {
+    const v = settings.get();
+    const inMenu = new Set(SECTIONS.flatMap(x => x.keys));
+    const groups = [...SECTIONS.map(x => ({ title: x.title, keys: x.keys })), { title: '🔧 Menüde olmayan (yalnız /ayar ile)', keys: defs.filter(d => !inMenu.has(d.key)).map(d => d.key) }];
+    const build = full => groups.map(g => `<b>${g.title}</b>\n${g.keys.map(k => `<code>${esc(k)}</code> ${full ? `${esc(DEF[k].short)}: ` : ''}<b>${esc(val(DEF[k], v[k]))}</b>`).join(full ? '\n' : ' · ')}`).join('\n\n');
+    const head = '⚙️ <b>Tüm ayarlar</b> — değiştirmek: <code>/ayar anahtar değer</code>\n\n';
+    let body = build(true);
+    if (head.length + body.length > 3900) body = build(false);
+    return (head + body).slice(0, 3990);
+  }
 
   const commands = {
     help, yardim: help, start: help,
@@ -291,7 +288,7 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       const [k, ...rest] = args.split(/\s+/).filter(Boolean);
       const openKey = k && [...OPEN_KEYS].find(x => x.toLowerCase() === k.toLowerCase());
       if (!(openKey && rest.length) && !(await telegram.isAdmin(msg.from?.id))) return 'Bu komut için grup yöneticisi olmalısın.';
-      if (!k) return 'Kullanım: <code>/ayar anahtar değer</code> — anahtarlar /ayarlar listesinde (ör. rsiMin, minTFs, levelMaxPct).';
+      if (!k || ['liste', 'list'].includes(k.toLowerCase())) return settingsList();
       if (['sifirla', 'sıfırla', 'reset'].includes(k.toLowerCase())) { const n = settings.reset(); return `↩️ Tüm ayarlar varsayılana döndü (${n} ayar değişti).`; }
       const d = defs.find(x => x.key.toLowerCase() === k.toLowerCase());
       if (!d) return `Bilinmeyen ayar: <code>${esc(k)}</code>. Liste: ${defs.map(x => x.key).join(', ')}`;
@@ -318,14 +315,24 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       return photo ? { ...out, photo } : out;
     },
 
-    sustur: adminOnly((args) => {
+    sustur: async (args, msg) => {
       const [x, m] = args.split(/\s+/);
+      if (!x) {
+        const l = settings.mutedList();
+        if (!l.length) return 'Susturulan coin yok. Susturmak için: /sustur ETH [dk] · açmak: /sustur ETH 0';
+        return '🔕 <b>Susturulanlar</b>\n' + l.map(([s, u]) => `${esc(s)} — ${Math.ceil((u - Date.now()) / 60000)} dk kaldı`).join('\n');
+      }
+      if (!(await telegram.isAdmin(msg.from?.id))) return 'Bu komut için grup yöneticisi olmalısın.';
       const sym = normSym(x);
-      if (!sym) return 'Kullanım: /sustur ETH [dakika]';
+      if (!sym) return 'Kullanım: /sustur [ETH [dakika]] · /sustur ETH 0 = susturmayı aç';
+      if (m !== undefined && /^0+$/.test(m)) {
+        settings.unmute(sym);
+        return `🔔 ${esc(sym)} susturması kaldırıldı.`;
+      }
       const min = Math.max(1, Math.min(7 * 1440, Number(m) || 60));
       settings.mute(sym, min * 60_000);
       return `🔕 ${esc(sym)} ${min} dk susturuldu.`;
-    }),
+    },
 
     ac: adminOnly((args) => {
       const sym = normSym(args);
@@ -334,11 +341,7 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       return `🔔 ${esc(sym)} susturması kaldırıldı.`;
     }),
 
-    sessiz: () => {
-      const l = settings.mutedList();
-      if (!l.length) return 'Susturulan coin yok.';
-      return '🔕 <b>Susturulanlar</b>\n' + l.map(([s, u]) => `${esc(s)} — ${Math.ceil((u - Date.now()) / 60000)} dk kaldı`).join('\n');
-    },
+    sessiz: () => commands.sustur('', {}),
 
     takip: async (args, msg) => {
       const sym = normSym(args);
@@ -433,6 +436,12 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
       await store.forEachEvent({ since: Date.now() - days * 86_400_000 }, r => acc.add(r));   // satırlar tutulmaz, yalnız sayaçlar
       return teyitText(acc, { title: `son ${days} gün · ${acc.n} tepe adayı`, E });
     }),
+
+    // /tepe [gün] = /kacan · /tepe teyit [gün] = /teyit (eski komutlar gizli alias; aynı heavy() kilidi)
+    tepe: (args, msg) => {
+      const [first, ...rest] = String(args || '').trim().split(/\s+/);
+      return first && first.toLowerCase() === 'teyit' ? commands.teyit(rest.join(' '), msg) : commands.kacan(args, msg);
+    },
 
     disaaktar: adminOnly((args, msg) => heavy(async () => {
       if (!store || !store.enabled()) return 'Kart geçmişi kapalı (veritabanı açılamadı).';
@@ -557,7 +566,6 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
   const MENU = [
     ['ayarlar', 'Ayar menüsü (bölümler → ayar → −/+)'],
     ['panel', '🌐 Canlı Web Paneli bağlantısı ve durum'],
-    ['adminyenile', 'Telegram grubunun güncel yöneticilerini yenile ve doğrula'],
     ['coin', 'Coinin anlık durumu + grafik · örn. /coin ETH'],
     ['yardim', 'Komutlar ve derece dairelerinin anlamı'],
     ['durum', 'Bot durumu: izlenen coin, bağlantı, kart sayısı'],
@@ -565,17 +573,13 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
     ['akis', 'Spot/futures alım-satım akışı ve Toplanıyor/Dağıtım etiketi · örn. /akis ETH'],
     ['istatistik', 'Kart sınıfları ve kart sonrası fiyat · örn. /istatistik 7'],
     ['seviye', 'Seviye tepkisi: temastan sonra çekilme / EMA21 / kırılım · örn. /seviye 7 fib'],
-    ['kacan', 'Düşüş defteri: pompa tepesinden düşüşler, kartlı / kartsız · örn. /kacan 7'],
-    ['teyit', 'Teyit adayları: hangi durum varken tepeden daha sık düştü · örn. /teyit 7'],
+    ['tepe', 'Düşüş defteri (pompa tepesi) · /tepe 7 · teyit adayları: /tepe teyit 7'],
     ['disaaktar', '(yönetici) İstatistik verisi CSV olarak özelden · örn. /disaaktar 30'],
     ['haftalik', '(yönetici) Haftalık dosyanın ön izlemesi özelden (silmez)'],
     ['takip', 'Takip listesi / ekle-çıkar (kartları hep sesli) · örn. /takip ETH'],
-    ['sustur', 'Coini sustur (varsayılan 60 dk) · örn. /sustur ETH 30'],
-    ['ac', 'Susturmayı aç · örn. /ac ETH'],
-    ['sessiz', 'Susturulan coinler'],
+    ['sustur', 'Susturulanlar · coini sustur: /sustur ETH 30 · aç: /sustur ETH 0'],
     ['ayar', 'Tek ayarı yazarak değiştir · örn. /ayar rsiMin 90'],
     ['konu', 'Konulu grupta yönlendirme · konunun içinde /konu kart'],
-    ['benkimim', 'Telegram kullanıcı ID\'n'],
   ].filter(([c]) => commands[c]).map(([command, description]) => ({ command, description }));
   if (telegram.publishCommands) telegram.publishCommands(MENU).catch(() => {});
   telegram.onCallback(onCallback);

@@ -199,10 +199,10 @@ const results = []; const ok = s => results.push('✅ ' + s);
   tg.command(CHAT, USER, '/ayarlar');
   await waitFor(() => tg.sent.length > before, 3000, '/ayarlar');
   const menu = tg.sent.at(-1);
-  assert(menu.text.includes('Bilgi botu ayarları') && menu.reply_markup.inline_keyboard.flat().some(b => b.callback_data === 'g:rsi') && menu.text.includes('⚡ Hareket'));
+  assert(menu.text.includes('Bilgi botu ayarları') && menu.reply_markup.inline_keyboard.flat().some(b => b.callback_data === 'g:rsi') && menu.text.includes('📊 Kart') && !menu.text.includes('Diğer') && menu.reply_markup.inline_keyboard.flat().filter(b => b.callback_data.startsWith('g:') && b.callback_data !== 'g:main').length === 5);
   tg.click(CHAT, USER, 'g:rsi');                                  // gezinme herkese açık
   await waitFor(() => tg.edits.length >= 1, 3000, 'bölüm');
-  assert(tg.edits[0].text.includes('RSI kartı') && tg.edits[0].reply_markup.inline_keyboard.flat().some(b => b.callback_data === 'e:rsiMin'), 'bölüm sayfası');
+  assert(tg.edits[0].text.includes('Kart eşiği RSI') && tg.edits[0].reply_markup.inline_keyboard.flat().some(b => b.callback_data === 'e:rsiMin'), 'bölüm sayfası');
   tg.edits.length = 0; tg.answers.length = 0;
   assert(tg.myCommands.length === 2 && tg.myCommands[0].scope.type === 'chat' && String(tg.myCommands[0].scope.chat_id) === CHAT && tg.myCommands[1].scope.type === 'default', 'komut menüsü iki kapsamda kaydedilmeli');
   const cmdNames = tg.myCommands[0].commands.map(c => c.command);
@@ -250,6 +250,54 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert.strictEqual(bot.settings.get().rsiMin, 90); assert.strictEqual(bot.settings.get().sepRequired, false);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
+
+  // Menü sadeleşmesi: 5 bölümde 24 ayar; gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  {
+    const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
+    let nBtn = 0;
+    for (const id of sects) {
+      const n0 = tg.edits.length;
+      tg.click(CHAT, USER, 'g:' + id);
+      await waitFor(() => tg.edits.length > n0, 3000, 'bölüm ' + id);
+      nBtn += tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data)).length;
+    }
+    assert.strictEqual(nBtn, 24, 'menüde 24 ayar butonu: ' + nBtn);
+    await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
+    const bl = tg.sent.length;
+    tg.command(CHAT, ADMIN, '/ayar liste');
+    tg.command(CHAT, USER, '/ayar');
+    await waitFor(() => tg.sent.length >= bl + 2, 3000, '/ayar liste');
+    const lst = tg.sent.slice(bl).find(m => m.text.includes('Tüm ayarlar'));
+    assert(lst && lst.text.length <= 4000 && lst.text.includes('chartFib') && lst.text.includes('flowK') && lst.text.includes('rsiMin') && !lst.text.includes('gradeBy') && !lst.text.includes('sepATR'), 'liste: ' + (lst && lst.text.length));
+    assert(tg.sent.slice(bl).some(m => /yöneticisi olmalısın/.test(m.text)), 'üye /ayar listesini göremez (yetki aynı)');
+    tg.command(CHAT, ADMIN, '/ayar flowK 7');
+    await waitFor(() => bot.settings.get().flowK === 7, 3000, 'gizli ayar /ayar ile');
+    bot.settings.set('flowK', bot.settings.defaults().flowK);
+    ok(`Menü: 5 bölüm, ${nBtn} ayar butonu; /ayar liste ${lst.text.length} karakter, gizli ayar /ayar ile değişti`);
+  }
+
+  // /sustur birleşik: argümansız liste (üye de), ETH dk → sustur, ETH 0 → aç; /tepe = /kacan
+  {
+    const m0 = tg.sent.length;
+    const seq = async (who, c, n) => { tg.command(CHAT, who, c); await waitFor(() => tg.sent.length >= m0 + n, 3000, c); };
+    await seq(ADMIN, '/sustur ZZZ 30', 1); await seq(USER, '/sustur ZZZ 30', 2); await seq(USER, '/sustur', 3);
+    const got = tg.sent.slice(m0).map(m => m.text);
+    assert(got.some(x => x.includes('ZZZ') && x.includes('30 dk susturuldu')) && got.some(x => /yöneticisi olmalısın/.test(x)) && got.some(x => x.includes('Susturulanlar') && x.includes('ZZZ')), got.join(' | '));
+    tg.command(CHAT, ADMIN, '/sustur ZZZ 0');
+    await waitFor(() => tg.sent.slice(m0).some(m => m.text.includes('susturması kaldırıldı')), 3000, '/sustur 0');
+    assert.strictEqual(bot.settings.mutedList().length, 0);
+    const k0 = tg.sent.length;
+    let kn = 0;
+    for (const c of ['/kacan 7', '/tepe 7', '/teyit 7', '/tepe teyit 7', '/ac ZZZ', '/sessiz', '/benkimim']) { tg.command(CHAT, ADMIN, c); kn++; await waitFor(() => tg.sent.length >= k0 + kn, 8000, c); }
+    const r = tg.sent.slice(k0).map(m => m.text);
+    const norm = x => String(x).replace(/\d+ dk kaldı/g, '');
+    const has = (txt, re) => r.filter(x => re.test(x)).length;
+    assert(r.length >= 7 && r.every(x => !/Bilinmeyen komut/i.test(x)), 'hepsi yanıt verdi: ' + r.map(x => x.slice(0, 40)).join(' | '));
+    assert.strictEqual(norm(r[0]), norm(r[1]), '/tepe = /kacan'); assert.strictEqual(norm(r[2]), norm(r[3]), '/tepe teyit = /teyit');
+    assert.strictEqual(cmdNames.length, 16, 'MENU 16 komut: ' + cmdNames.join(','));
+    assert(!cmdNames.some(c => ['ac', 'sessiz', 'kacan', 'teyit', 'adminyenile', 'benkimim'].includes(c)) && cmdNames.includes('tepe'));
+    ok('/sustur (liste · sustur · 0 = aç), /tepe = /kacan, /tepe teyit = /teyit; eski komutlar gizli alias; MENU 16 komut');
+  }
 
   tg.click(CHAT, USER, 'o:PUMPUSDT');
   await waitFor(() => tg.answers.length >= 4, 3000, 'özet');

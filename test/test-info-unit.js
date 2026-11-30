@@ -122,7 +122,6 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   let ck = eng.checklist({ ...base, rsi: rsi(96, 96, 96) }, g);
   assert.strictEqual(ck.score, 10, JSON.stringify(ck.items.filter(x => !x.ok)));          // 8 madde × 1 + EMA %5 (2 puan) + MACD; toplam 9 madde
   assert(ck.total === 9 && ck.items[1].text.includes('1d MA200 + 30 günlük tepe'));
-  assert.strictEqual(eng.rsiGrade({ hits: 3, check: ck }, { ...g, gradeBy: 'liste' }), 4);
   // EMA21 ayrışma yalnız ÜSTTE puan alır: fiyat EMA21'in %12 altındaysa 0 puan
   ck = eng.checklist({ ...base, rsi: rsi(96, 96, 96), sepPct: { '3m': -12, '5m': -11 } }, g);
   assert(!ck.items.find(x => x.key === 'sep').ok && ck.score === 8, 'EMA altı puan almamalı: ' + ck.score);
@@ -141,12 +140,9 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   assert(ck.items[2].ok && ck.items[2].text.includes('95–100'));                           // RSI bandı 95–100
   assert(ck.warn && ck.warn.includes('EMA21'));
   assert.strictEqual(ck.score, 3);                                // günlük direnç + çakışma + bant
-  const L = { ...g, gradeBy: 'liste' };
-  assert.strictEqual(eng.rsiGrade({ hits: 2, check: ck }, L), 2);
-  assert.strictEqual(eng.rsiGrade({ hits: 2, check: { score: 5 } }, L), 3);
-  assert.strictEqual(eng.rsiGrade({ hits: 1, check: { score: 8 } }, L), 0);
+  assert.strictEqual(eng.rsiGrade({ hits: 1, check: { score: 8 } }, g), 0);   // dilim şartı yoksa derece 0
   // Varsayılan (sart3): 1 + ayrışma + 1s RSI ≥ 80 + 15m RSI ≥ 85; kontrol listesi skoru dereceyi etkilemez
-  const G3 = { ...g, gradeBy: 'sart3', gradeRsi1h: 80, gradeRsi15m: 85 };
+  const G3 = { ...g, gradeRsi1h: 80, gradeRsi15m: 85 };
   const sn = (sep, h1, r15, level = { name: '4h tepe' }, h4 = 60) => ({ hits: 2, sepOk: sep, conf: { h1, h4 }, rsi: rsi(89, 90, r15), check: { score: 9 }, level });
   assert.deepStrictEqual([sn(false, 70, 80), sn(true, 70, 80), sn(true, 81, 80), sn(true, 81, 86), sn(false, 85, 90)].map(x => eng.rsiGrade(x, G3)), [1, 2, 3, 4, 3]);
   assert.strictEqual(eng.rsiGrade({ ...sn(true, 90, 90), hits: 1 }, G3), 0, 'RSI kart şartı yoksa derece 0');
@@ -180,8 +176,6 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert.strictEqual(eng.rsiGrade({ ...base0, ...MS, ...ST }, { ...G3, gradeMacd5m: false }), 2, 'gradeMacd5m false → macd şartı 0');
     assert.strictEqual(eng.rsiGrade({ ...base0, ...MS, ...ST }, { ...G3, gradeStoch5m: false }), 2, 'gradeStoch5m false → stoch şartı 0');
     assert.strictEqual(eng.rsiGrade({ ...base0, ...MS, ...ST }, { ...G3, gradeMacd5m: false, gradeStoch5m: false }), 1);
-    // liste yolu değişmez
-    assert.strictEqual(eng.rsiGrade({ hits: 2, check: { score: 5 }, ...MS, ...ST }, L), 3, 'liste yolu macd/stoch\'tan etkilenmez');
     // gölge derece = eski formül; kayıt alanları
     const full = { ...sn(true, 81, 80), ...MS, ...ST, atr5Pct: 0.5 };
     assert.strictEqual(eng.rsiGrade(full, G3), 4); assert.strictEqual(eng.gradeOldOf(full, G3), 3, 'gradeOld macd/stoch şartsız');
@@ -237,7 +231,7 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert(!ck.items[1].ok && ck.confluence === null, 'confluencePct 0.2 < 0.3: also yedeği çakışma saymaz'); }
   ck = eng.checklist({ ...base, rsi: rsi(90, 90, 90), levels: [{ name: '4h EMA200', value: 101, dist: -1 }], level: { name: '4h EMA200', value: 101, dist: -1, zone: 'near' } }, g);
   assert(!ck.items[0].ok && ck.items[0].text.includes('içinde yok'));   // yalnız 4h seviye → günlük madde yok
-  ok('Derece (sart3: 1 + ayrışma + 1s RSI ≥ 80 + 15dk RSI ≥ 85; liste: kontrol skoru) · hacim 🔴/🔴🔴(≥3×)/🔴🔴🔴(+yön ≥%65) · kart derecesi puanla (9 madde; EMA21 üstü ayrışma %2/%5/%10 → 1/2/3 puan, altı 0; MACD 3m/5m sat kesişimi +1): 10 puan → 4 daire, 5 → 3, 3 → 2; RSI bandı 95–100; EMA21 yakın uyarısı; yalnız 4h seviyede günlük madde yok');
+  ok('Derece (sart3: 1 + ayrışma + 1s RSI ≥ 80 + 15dk RSI ≥ 85) · hacim 🔴/🔴🔴(≥3×)/🔴🔴🔴(+yön ≥%65) · kart derecesi puanla (9 madde; EMA21 üstü ayrışma %2/%5/%10 → 1/2/3 puan, altı 0; MACD 3m/5m sat kesişimi +1): 10 puan → 4 daire, 5 → 3, 3 → 2; RSI bandı 95–100; EMA21 yakın uyarısı; yalnız 4h seviyede günlük madde yok');
 }
 
 // ── Ayarlar ──
@@ -481,5 +475,14 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   assert(CANDS.some(x => x[0] === 'v3 S≥4' && x[2]({ v3S: 4 }) && !x[2]({ v3S: 3 }) && !x[2]({})), '/teyit adayı v3 S≥4');
   ok('v3 kurulum puanı: 5 şart tek tek + sınır + null + deterministik; CANDS "v3 S≥4"');
 }
+
+// ── Eski info-settings.json: silinen anahtarlar (gradeBy, grade2/3/4Min, sepATR) yok sayılır, diğerleri okunur; yeni menü 24 ayar ──
+{ const f = require('path').join(require('os').tmpdir(), `old-info-settings-${process.pid}.json`);
+  fs.writeFileSync(f, JSON.stringify({ values: { gradeBy: 'liste', grade2Min: 4, grade3Min: 6, grade4Min: 8, sepATR: 1, rsiMin: 91, flowK: 7 } }));
+  const st = createSettings({ file: f }); st.load(); const v = st.get();
+  assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
+  assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 24, 'menüde 24 ayar'); fs.unlinkSync(f);
+  ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 24 ayar'); }
 
 console.log(R.join('\n'));
