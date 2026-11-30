@@ -249,5 +249,81 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
   await lk.run(async () => { throw new Error('x'); }).catch(() => {}); assert(!lk.busy(), 'hata sonrası kilit açılır');
   ok('Ağır-iş kilidi: tohumlama sürerken ve başka iş çalışırken run() HEAVY_REJECTED döner (komut ⏳ yanıtı verir), bitince/hatada kilit açılır');
 }
+// ── 8) Bellek refaktörü: çıktı bayt bayt aynı (golden = refaktör ÖNCESİ kodun (74e1524) ürettiği dosyaların SHA-256 / uzunluğu) ──
+// golden-weekly-hashes.json yalnız kayıt biçimi / ayar varsayılanı / MD metni bilerek değiştiğinde yeniden üretilir.
+{
+  const crypto = require('crypto'); const { fill } = require('./golden-weekly-data'); const X = require(`${REPO}/src/exportData`);
+  const expected = JSON.parse(fs.readFileSync(__dirname + '/golden-weekly-hashes.json', 'utf8'));
+  const gnow = Date.UTC(2026, 10, 30, 0, 2);
+  const gst = createCardStore({ file: dir + '/golden.db', logger: { log() {}, error: x => { throw new Error(x); } } });
+  fill(gst, gnow);
+  const got = {};
+  const sha = x => crypto.createHash('sha256').update(x).digest('hex').slice(0, 16);
+  const dump = (tag, files) => { for (const f of files) for (const [k, v] of Object.entries(unzip(f.buf))) got[`${tag}/${f.name}/${k}`] = sha(v) + ':' + v.length; };
+  const g1 = await W.buildWeekly(gst, { now: gnow, s: cfg.info, E: cfg.events }); dump('w', g1.files); got.wcounts = JSON.stringify([g1.counts, g1.cutoff, g1.from, g1.dips, g1.stouches, g1.label]);
+  assert(g1.md.startsWith('# Haftalık istatistik — 2026-H48') && g1.md === unzip(g1.files[0].buf)['haftalik-2026-H48.md'], 'md alanı = zip içindeki MD (cleanup öncesi)'); g1.cleanup();
+  assert(g1.md.length > 1000, 'md cleanup sonrası da okunur (sıkıştırılmış kopyadan)');
+  const g2 = await W.buildWeekly(gst, { now: gnow, s: cfg.info, E: cfg.events, maxZipBytes: 4e4 }); dump('w2', g2.files); g2.cleanup();
+  const x1 = await X.buildExports(gst, 30, gnow); dump('x', x1.files); got.xcounts = JSON.stringify(x1.counts); x1.cleanup();
+  const x2 = await X.buildExports(gst, 3, gnow, { maxZipBytes: 4e4 }); dump('x2', x2.files); got.x2counts = JSON.stringify(x2.counts); x2.cleanup();
+  assert.deepStrictEqual(Object.keys(got).sort(), Object.keys(expected).sort(), 'aynı dosya kümesi');
+  for (const k of Object.keys(expected)) assert.strictEqual(got[k], expected[k], 'bayt farkı: ' + k);
+  // forEachCard: since(0) ile AYNI sıra (t, eşitlikte rowid), aralıklar, küçük parçalar; satırlar rowToStat ile aynı
+  const { rowToStat } = require(`${REPO}/src/cardStore`);
+  const ref = gst.since(0).map(rowToStat);
+  for (const batch of [1, 3, 50, 1000]) {
+    const seen = []; const n = await gst.forEachCard({ batch }, r => { seen.push(r); });
+    assert.strictEqual(n, ref.length); assert.deepStrictEqual(seen, ref, 'forEachCard sırası/içeriği (batch ' + batch + ')');
+  }
+  { const mid = ref[Math.floor(ref.length / 2)].t, a = []; await gst.forEachCard({ since: mid, until: mid + 6 * H, batch: 7 }, async r => { await null; a.push(r); });
+    assert.deepStrictEqual(a, ref.filter(r => r.t >= mid && r.t < mid + 6 * H), 'since/until aralığı, async fn'); }
+  assert(new Set(ref.map(r => r.t)).size < ref.length, 'veride aynı t olan kartlar var (eşitlik sırası sınandı)');
+  gst.close();
+  ok(`Bayt eşitliği: golden veri (${ref.length} kayıt, 640 tepe, 1600 temas, yol/dip/destek) ile buildWeekly + buildExports (tek zip ve 40 KB'ta bölünmüş) ${Object.keys(expected).length} girdi aynı; forEachCard sırası since(0) ile aynı`);
+}
+
+// ── 9) createDropAcc: eşit sayıda anahtarlarda sıra = t'ye göre sıralı dizideki ilk görülme (haftalıkta rowid sırasıyla eklenir) ──
+{
+  const { createDropAcc, dropText } = require(`${REPO}/src/eventLog`);
+  let seed = 7; const R = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const rows = Array.from({ length: 400 }, (_, i) => ({ id: 'X' + i, symbol: 'S', t: 1e9 + Math.floor(R() * 40) * 6e4, price: 1, outcome: 'düştü', card: R() < 0.3, dropMin: 5,
+    feat: { fails: ['rsi', 'seviye', 'rsi|macd', ''][Math.floor(R() * 4)], pkLv: ['A', 'B', 'C', 'D', null][Math.floor(R() * 5)], trLv: ['x', 'y', 'z', null][Math.floor(R() * 4)], trEma: ['yok', '3dk', '15dk'][Math.floor(R() * 3)], hits: Math.floor(R() * 4), rsi5: R() < 0.2 ? null : 80 + R() * 10 }, out: { 60: { low: -R(), close: -R() } } }));
+  const sorted = [...rows].sort((a, b) => a.t - b.t);
+  const want = dropText(sorted, { title: 'x', s: cfg.info, E: cfg.events });
+  const acc = createDropAcc({ s: cfg.info, E: cfg.events, sortByT: true }); for (const r of rows) acc.add(r);
+  assert.strictEqual(acc.text({ title: 'x' }), want, 'sortByT: rowid sırasıyla eklenen satırlar = t sıralı dizi');
+  const acc2 = createDropAcc({ s: cfg.info, E: cfg.events }); for (const r of rows) acc2.add(r);
+  assert.strictEqual(acc2.text({ title: 'x' }), dropText(rows, { title: 'x', s: cfg.info, E: cfg.events }), 'sortByT yok: eklenme sırası');
+  ok('createDropAcc(sortByT): satırlar karışık sırayla gelse de metin, t sıralı dizinin dropText\'iyle aynı (eşit sayılı seviye adlarında sıra dahil)');
+}
+
+// ── 10) Sigorta: attemptVer (imaj sürümü) değişince deneme sayacı sıfırlanır ──
+{
+  const st5 = st3();
+  const slot = Date.UTC(2026, 9, 12, 0, 1), t = slot + 30_000;
+  let sentN = 0;
+  const mk = (file, version) => W.createWeeklyJob({ store: st5, file, getSettings: () => cfg.info, E: cfg.events, version,
+    logger: { log() {}, warn() {}, error() {} }, send: async () => { sentN++; return true; }, purge: () => {} });
+  // aynı sürümde 3 deneme → durur
+  const fa = dir + '/wv1.json'; fs.writeFileSync(fa, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 3, attemptVer: 'img-1' }));
+  assert.strictEqual(await mk(fa, 'img-1').tick(t), null); assert.strictEqual(sentN, 0, 'aynı imaj: durur');
+  // yeni imaj → sayaç 0 sayılır, rapor yeniden denenir ve gönderilir
+  const fb = dir + '/wv2.json'; fs.writeFileSync(fb, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 3, attemptVer: 'img-1' }));
+  let seen = null; const jb = W.createWeeklyJob({ store: st5, file: fb, getSettings: () => cfg.info, E: cfg.events, version: 'img-2', logger: { log() {}, warn() {}, error() {} }, purge: () => {},
+    send: async () => { seen = JSON.parse(fs.readFileSync(fb, 'utf8')); sentN++; return true; } });
+  assert.strictEqual(await jb.tick(t), 'sent'); assert(seen.attempts === 1 && seen.attemptVer === 'img-2' && seen.attemptSlot === slot, 'yeni sürümle attempts=1 + attemptVer yazıldı: ' + JSON.stringify(seen));
+  const sb = JSON.parse(fs.readFileSync(fb, 'utf8')); assert(sb.lastSlot === slot && sb.attempts === undefined && sb.attemptVer === undefined, 'başarıdan sonra attemptVer de silinir');
+  // attemptVer alanı olmayan eski dosya + sürüm boş (yerel) → eskisi gibi sayılır; sürüm doluysa sıfırlanır
+  const fc = dir + '/wv3.json'; fs.writeFileSync(fc, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 3 }));
+  sentN = 0; assert.strictEqual(await mk(fc, '').tick(t), null); assert.strictEqual(sentN, 0, 'eski dosya, sürüm boş: sayaç geçerli');
+  const fd = dir + '/wv4.json'; fs.writeFileSync(fd, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 3 }));
+  assert.strictEqual(await mk(fd, 'img-9').tick(t), 'sent'); assert.strictEqual(sentN, 1, 'eski dosya (attemptVer yok) + yeni imaj: yeniden dener');
+  // gönderim hatası (süreç yaşıyor): geri alma sürümü korur
+  const fe = dir + '/wv5.json'; fs.writeFileSync(fe, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 2, attemptVer: 'img-3' }));
+  const je = W.createWeeklyJob({ store: st5, file: fe, getSettings: () => cfg.info, E: cfg.events, version: 'img-3', logger: { log() {}, warn() {}, error() {} }, send: async () => false, purge: () => {} });
+  assert.strictEqual(await je.tick(t), 'fail'); const se = JSON.parse(fs.readFileSync(fe, 'utf8')); assert(se.attempts === 2 && se.attemptVer === 'img-3', 'send false: sayaç geri alındı, sürüm korundu');
+  st5.close();
+  ok('Sigorta attemptVer: aynı imajda 3 deneme durur; imaj değişince (3 kez duran rapor) yeniden denenir (attempts=1, attemptVer yazılır), başarıda silinir; eski dosyada alan yok + sürüm boşsa eskisi gibi; send false sürümü korur');
+}
   console.log('\n' + R.join('\n'));
 })().catch(e => { console.error(e); process.exit(1); });

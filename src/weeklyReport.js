@@ -16,9 +16,10 @@
  *              disk geri kazanılır). Gönderim başarısızsa hiçbir şey silinmez, 10 dk sonra tekrar denenir.
  *   Zaman    : son "Pazartesi 03:01 TSİ" geçmiş ve daha önce yapılmamışsa çalışır (bot o saatte kapalıysa açılınca).
  *              İlk kurulumda durum dosyası yoksa ilk rapor bir SONRAKİ Pazartesi'dir (deploy anında veri silinmez).
- *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot, attemptSlot, attempts }
+ *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot, attemptSlot, attempts, attemptVer }
  *   Sigorta  : build başlamadan attempts+1 yazılır (çökme/OOM'da sayaç kalır); gönderim+silme sonrası sıfırlanır.
  *              Aynı slot için attempts >= 3 ise otomatik deneme durur (veri silinmez, Telegram mesajı yok).
+ *              attemptVer = imaj sürümü (FLY_IMAGE_REF): sürüm değişince (yeni deploy) sayaç 0 sayılır, rapor yeniden denenir.
  */
 
 const fs = require('fs');
@@ -337,7 +338,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
  * Zamanlayıcı. send(files, caption) → Promise<boolean> (hepsi gittiyse true). purge(cutoff) veritabanını temizler.
  * @returns {{tick(now?): Promise<string|null>, state}}
  */
-function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3 }) {
+function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3, version = process.env.FLY_IMAGE_REF || '' }) {
   let state = null;
   let retryAt = 0, running = false, warned = false;
   const load = (now = Date.now()) => {
@@ -356,23 +357,24 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
     const slot = lastSlot(now);
     if (running || slot <= state.lastSlot || now < retryAt) return null;
     if (!canRun()) return null;                                          // tohumlama / başka ağır rapor sürüyor: sonra tekrar
-    const prev = state.attemptSlot === slot ? (Number(state.attempts) || 0) : 0;
+    // Yeni imaj (deploy) = düzeltilmiş kod olabilir: başka sürümde yarıda kalan denemeler sayılmaz, rapor kendiliğinden yeniden denenir
+    const prev = state.attemptSlot === slot && (state.attemptVer || '') === version ? (Number(state.attempts) || 0) : 0;
     if (prev >= maxAttempts) {
       if (!warned) { warned = true; logger.error(`[HAFTALIK] ${new Date(slot).toISOString()} raporu ${prev} kez yarıda kaldı, otomatik deneme durdu; veri silinmedi`); }
       return null;
     }
     // Sayaç yalnız SÜREÇ ÖLÜMÜNÜ sayar: gönderim hatası ya da build istisnası (süreç yaşıyor) sayacı geri alır, 10 dk'lık yeniden deneme sürer
-    const rollback = () => { if (prev > 0) state.attempts = prev; else { delete state.attemptSlot; delete state.attempts; } save(); };
+    const rollback = () => { if (prev > 0) state.attempts = prev; else { delete state.attemptSlot; delete state.attempts; delete state.attemptVer; } save(); };
     running = true;
     let w = null;
     try {
-      state.attemptSlot = slot; state.attempts = prev + 1; save();         // build ÖNCE yazılır: süreç ölürse (OOM) sayaç kalır
+      state.attemptSlot = slot; state.attempts = prev + 1; state.attemptVer = version; save();         // build ÖNCE yazılır: süreç ölürse (OOM) sayaç kalır
       w = await buildWeekly(store, { now, s: getSettings(), E });
       const caption = `📦 <b>Haftalık istatistik</b> · ${w.label}\n${w.counts.cards} kart · ${w.counts.drops} düşüş · ${w.counts.touches} seviye teması`;
       const ok = await send(w.files, caption);
       if (!ok) { rollback(); retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
       purge(w.cutoff);
-      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; save();
+      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; delete state.attemptVer; save();
       logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
       return 'sent';
     } catch (err) {
