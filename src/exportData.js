@@ -97,9 +97,10 @@ async function writeCardsCsv(store, entryOf, { since = 0, until = Number.MAX_SAF
  * @returns {Promise<{files:{name, type, path, buf}[], counts:{tepeler, kartlar, temaslar}, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
 // supports: destekler.csv dahil mi (varsayılan açık; kayıt yoksa dosya açılmaz)
-async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 40e6, base = 'veri', flow = null, flowChunk = 5000, supports = true } = {}) {
+// dir: zip'lerin yazılacağı klasör (alt süreç: src/reportWorker.js); verilmezse kendi mkdtemp klasörü
+async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 40e6, base = 'veri', flow = null, flowChunk = 5000, supports = true, dir = null } = {}) {
   const since = now - days * 86_400_000;
-  const zip = createZipSet(base, { maxBytes: maxZipBytes });
+  const zip = createZipSet(base, { maxBytes: maxZipBytes, dir });
   try {
   const counts = { tepeler: 0, kartlar: 0, temaslar: 0 };
   const cols = dropCols(), te = zip.entry('tepeler.csv', csvHeader(cols));
