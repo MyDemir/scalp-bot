@@ -12,7 +12,8 @@ primary_region = 'fra'
   NODE_ENV = 'production'
   PORT = '3000'
   # V8 varsayılanı makine belleğinin ~1/4'ü (512 MB'ta ~128 MB eski nesil) — bot + haftalık rapor buna sığmıyordu.
-  # 512 MB makinede 320 MB heap + yerel bellek (SQLite, canvas, tamponlar) sığar; bellek değişirse bunu da güncelle.
+  # 30.11.2026: 512 MB'ta bot ~220 MB rss ile çalışırken haftalık rapor / boşluk doldurma kernel OOM yaptı → makine 1024 MB.
+  # Heap 320 MB'ta bırakıldı: ek bellek yerel tamponlar ve ani yükler için pay; bellek değişirse bunu da gözden geçir.
   NODE_OPTIONS = '--max-old-space-size=320'
 
 [processes]
@@ -31,5 +32,5 @@ primary_region = 'fra'
   processes = ['app']
 
 [[vm]]
-  size = 'shared-cpu-2x'
-  memory = '512mb'
+  size = 'shared-cpu-1x'
+  memory = '1024mb'
