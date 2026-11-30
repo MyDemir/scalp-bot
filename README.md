@@ -39,12 +39,12 @@ Kontrol anı: **3m / 5m / 15m mum kapanışları** + **hacimli her 1m mum kapan�
 
 Detay'da 📏 hedef: 3m EMA21 ve 5m EMA21 uzaklığı. Kontrol listesi Detay'da bilgi olarak durur.
 
-**Derece (varsayılan `gradeBy = sart3`):** daireler hep 🔴 (short olgunluğu); 1 + sağlanan şart sayısı — EMA21 ayrışma (3m ve 5m ≥ `sepPct2`, varsayılan %3; 24.11.2026'da 2 → 3) ·
+**Derece:** daireler hep 🔴 (short olgunluğu); 1 + sağlanan şart sayısı — EMA21 ayrışma (3m ve 5m ≥ `sepPct2`, varsayılan %3; 24.11.2026'da 2 → 3) ·
 1s RSI `gradeRsi1h`–`gradeRsi1hMax` (80–88) · 15dk RSI ≥ `gradeRsi15m` (85) · 5dk ATR ≥ `gradeAtr5Pct` (%1.2) · 3dk RSI ≥ `gradeRsi3m` (90; 0 = kapalı) · 5dk MACD zayıflıyor (`gradeMacd5m`, açık; histogram bir önceki mumdan düşük ya da ≤ 0, aşağı kesişim dahil) · 5dk Stoch RSI aşağı kesişim (`gradeStoch5m`, açık; yalnız son kapanmış 5dk mumda, K/D ≥ 80 bölgesinden; kesişimden sonraki ilk 5dk mum kapanışında kalkar) — 7 şart, en fazla 4. **🚀 Kaçak pompa** (1s RSI ≥ 88 ya da 4s RSI ≥ `gradeRsi4hMax` 80):
 en fazla `gradeRunawayMax` (2) daire — bu durumda tepe çoğu zaman sürdü (60 dk sonra %27–39 aşağıda, önce medyan +%11–12).
 Direnç yoksa (fiyat keşfi) en fazla `gradeNoLevelMax` (3) daire. Kartta ek etiket yok: kaçak pompa, 3dk/5dk RSI ≥ 95 (`🔥`, tek başına sonucu
 ayırmadığı için dereceye girmez) ve son 15 dk yönü (▲/▼) yalnız Detay'ın 🏅 Derece bölümünde. Eski formül (`gradeVer` 1, 4 şart) ve aynı veride: 🔴 %14 · 🔴🔴 %29 · 🔴🔴🔴 %63 · 🔴🔴🔴🔴 %82 aşağıda
-(eski liste: 🔴 %27 · 🔴🔴 %50 · 🔴🔴🔴 %30). Tavansız ilk sürüm: 18–20.10 verisinde (769 kart, 60 dk sonra fiyat kart anının altında):
+(eski kontrol listesi derecesi: 🔴 %27 · 🔴🔴 %50 · 🔴🔴🔴 %30). Tavansız ilk sürüm: 18–20.10 verisinde (769 kart, 60 dk sonra fiyat kart anının altında):
 
 | Sağlanan şart | Kart | 60 dk sonra aşağıda | Medyan dip (60 dk) |
 |---|---|---|---|
@@ -55,11 +55,10 @@ ayırmadığı için dereceye girmez) ve son 15 dk yönü (▲/▼) yalnız Deta
 
 Aynı veride 3m/5m RSI eşikleri, tetik TF'si, günlük/çakışan direnç, negatif tepe, MACD, Stoch ve VWAP σ sonucu ayırmadı
 (kontrol listesi skoru 3 → %47). Veri iki günlük; yeni dışa aktarmayla yeniden bakılmalı.
-**`gradeBy = liste`** eski hesap: kontrol listesi puanı 🔴 0–2 · 🔴🔴 3–4 · 🔴🔴🔴 5–6 · 🔴🔴🔴🔴 7+. `liste` modunda ve `sepOk` / #AYRISMA'da ayrışma eşiği de `sepPct2` (%3) olduğundan (24.11.2026'da 2 → 3) bu yerler de sıkılaştı.
-(`grade2Min` / `grade3Min` / `grade4Min`, `/ayarlar` → Derece). 🔴🔴🔴 ve 🔴🔴🔴🔴 sesli (kart sesi kapalıyken bile) ve `/konu kart3`'e gider.
+`sepOk` / #AYRISMA'da ayrışma eşiği de `sepPct2` (%3) (24.11.2026'da 2 → 3). Eski `gradeBy = liste` modu (kontrol listesi puanıyla derece) ve `grade2Min` / `grade3Min` / `grade4Min` ayarları 30.11.2026'da kaldırıldı (eski `/data/info-settings.json`'daki bu anahtarlar yok sayılır); kontrol listesi hesaplanmaya ve Detay'da gösterilmeye devam eder, dereceye girmez. 🔴🔴🔴 ve 🔴🔴🔴🔴 sesli (kart sesi kapalıyken bile) ve `/konu kart3`'e gider.
 **Derece sürümü (24.11.2026, `gradeVer = 2`):** üç şart (3dk RSI ≥ 90, MACD 5m, Stoch 5m) eklendi ve `sepPct2` 2 → 3 oldu (kullanıcı kararları). Kart derecesi bu yüzden eskisinden yüksek çıkabilir; "derece önceki en yükseği geçerse yeni kart" kuralı yeni dereceyle çalıştığından kart ve sesli kart (🔴🔴🔴 ve üstü) sayısı DEĞİŞEBİLİR (önceden tahmin edilmedi). `sepRequired` açıksa `sepPct2` kart filtresini de sıkılaştırır. `kartlar.csv` ve `tepeler.csv`: `grade` = o anki kart derecesi (yeni formül, `gradeVer` 2; eski haftalarda `gradeVer` boş = eski formül). Karşılaştırma için sonda (bu sırayla) `gradeOld` (3dk RSI / MACD / Stoch şartsız eski formülle aynı anın derecesi; ayrışma eşiği güncel `sepPct2`; yalnız kayıt, kart metni/ses/seri yeni dereceyi kullanır), `g_sep`, `g_h1`, `g_r15`, `g_atr`, `g_macd`, `g_stoch`, `g_rsi3hi`, `g_runaway` (0/1), `cfgGradeRsi15m`, `cfgGradeAtr5Pct`, `cfgGradeMacd5m`, `cfgGradeStoch5m`, `cfgSepPct2`, `cfgGradeRsi3m` (kayıt anındaki ayar) ve `gradeVer`. Haftalık MD'de eski derece dağılımı satırı ve kurulum tablosunda "MACD 5m zayıf" / "Stoch 5m aşağı" / "3dk RSI ≥ 90" grupları (3dk grubu eşiği `gradeRsi3m`); `/teyit`'te aynı üç aday. Kurulum tablosu bellek: aday başına +1 bayt (grup maskesi Uint16).
 
-Eşikler `/ayarlar → 🏅 Derece ve kontrol listesi`: `gradeBy`, `gradeRsi1h`, `gradeRsi15m`, `gradeRsi3m`, `gradeMacd5m`, `gradeStoch5m`, `strongRsi`, `rsiEntryMax`, `confRsi`, `confluencePct`, `sepPct2/5/10`, `grade2Min`, `grade3Min`, `grade4Min`.
+Eşikler `/ayarlar → 🏅 Derece`: `gradeRsi1h`, `gradeRsi15m`, `gradeAtr5Pct`, `gradeRsi3m`, `gradeMacd5m`, `gradeStoch5m`, `sepPct2`, `gradeRsi1hMax`. Menüde olmayan (yalnız `/ayar anahtar değer` ile): `gradeRsi4hMax`, `gradeRunawayMax`, `gradeNoLevelMax`, `strongRsi`, `rsiEntryMax`, `confRsi`, `confluencePct`, `sepPct5`, `sepPct10`.
 Hacim/⚡ daireleri: 1 temel · 2 hacim ≥ 3× · 3 + yön uyumu ≥ %65; renk yönü gösterir (🟢 alış/yükseliş · 🔴 satış/düşüş · ⚪ nötr).
 
 **Seri içinde yeni kart:** bir coinde ilk karttan sonra seri sürerken (kapanmış 15m RSI 75'in altına
@@ -74,21 +73,21 @@ inmişse (sert satış mumu RSI'ı düşürdüyse) kart gelmez — sürekli haci
 Seviye kırılırsa (fiyat seviyenin %0.3'ten fazla üstünde) o seviye sayılmaz, bir üstteki aranır.
 Çakışan direnç maddesinde Fib ve 1h tepe sayılmaz (yalnız MA/EMA200, günlük tepeler, 4h tepe).
 
-**🚀 Fiyat keşfi** (`/ayarlar` → 🎯 Direnç ve kırılım → Fiyat keşfi): RSI şartı sağlanıyor ama %2.5 içinde direnç yok
+**🚀 Fiyat keşfi** (`/ayarlar` → 🎯 Direnç → Fiyat keşfi): RSI şartı sağlanıyor ama %2.5 içinde direnç yok
 ve fiyat son 24 saatte bir seviyeyi (Fib hariç) yukarı kırmış → kart engellenmez. Kartta kırılan seviye, en yakın üst seviye
 (varsa) ve son 1h bacağın **Fib uzantı** hedefleri (1.272 / 1.618; fiyat geçtiyse 2 / 2.618) yazılır · `#FIYATKESFI`.
 
-**⚠️ Sahte kırılım (SFP)** (`/ayarlar` → Sahte kırılım, SFP süresi): her 5m kapanışında, fiyatın kırdığı seviyeler izlenir.
+**⚠️ Sahte kırılım (SFP)** (`/ayarlar` → 🎯 Direnç → Sahte kırılım; SFP süresi `sfpBars` yalnız `/ayar` ile): her 5m kapanışında, fiyatın kırdığı seviyeler izlenir.
 Kırılım = 5m mum seviyenin %0.3'ten fazla üstünde kapanır **ve** o an RSI kart şartı sağlanıyor (3m/5m/15m'den en az 2'si ≥ 85).
 Kart da yalnızca **geri dönüş anında RSI kart şartı hâlâ sağlanıyorsa** gelir (sağlanmıyorsa bildirim yok). Kartın Direnç satırı ve ⭐, kırılan seviyeye göredir.
 Yalnızca güçlü seviyeler izlenir: MA200/EMA200, 30 günlük tepe, 7/30 günlük en yüksek, günlük bölge, günlük trend çizgisi, 4h tepe (1h tepe ve Fib izlenmez).
 Kırılımdan sonraki **6 mum (30 dk)** içinde bir 5m mum seviyenin **altında kapanırsa** — ya da aynı 5m mumun fitili seviyeyi
 **≥ %0.5** aşıp gövdesi **≥ %0.2 altında** kapanırsa ve mumun hacmi önceki 20 mumun ortalamasının üstündeyse (fitil türü) — kart gelir.
 Kartta 🔔 satırı `⚠️ Sahte kırılım` (ya da `⚠️ Sahte kırılım (fitil)`), altındaki satır ayrıntı (başlık tekrarlanmaz) ve daireler hep 🔴: `⚠️ Sahte kırılım: 30 günlük tepe 0.7646 · 20 dk önce üstüne çıktı, şimdi altında kapandı`
-· `#SAHTEKIRILIM`. Derece aynı hesapla (`gradeBy`). Aynı coinde bir SFP kartından sonra 30 dk yeni SFP kartı gelmez.
+· `#SAHTEKIRILIM`. Derece aynı hesapla. Aynı coinde bir SFP kartından sonra 30 dk yeni SFP kartı gelmez.
 Aynı coinde kartlar **#1, #2 …** diye numaralanır; kapanmış 15m RSI 75'in altına inince numara sıfırlanır.
 
-**⭐ v3 kurulum kartı** (`setupCards`, varsayılan açık; `/ayarlar` → 📊 RSI kartı → v3 kurulum ya da `/ayar setupCards false`;
+**⭐ v3 kurulum kartı** (`setupCards`, varsayılan açık; `/ayarlar` → 📊 Kart → v3 kurulum ya da `/ayar setupCards false`;
 25.11.2026). Mevcut kart tetiklerinin hiçbiri değişmez; bu ek bir tetiktir. Bir pompa tepe adayı (tepe defteri) oluştuğu
 mumda v3 puanı **S ≥ 4/5** (1dk RSI ≥ 85 · 15dk Bollinger %B > 1 · 5dk Stoch RSI aşağı kesişim · 3dk hacim ≥ 3 kat ·
 son 15 dk short likidasyon > 0) **ve pompa ≥ %5** ise, o pompanın (sembolde adaylar arası < 60 dk) ilk böyle adayı için kart gelir.
@@ -186,7 +185,7 @@ Ayrı hareket kartı **yok**. Yalnızca **izlenen** coinlerde (24s hacim ≥ 3M 
   `Bugün 1 dk ≥ %2 hareket: ▲ 5 · ▼ 3 · fark +2`. Sayaç bellekte tutulur (diske yazılmaz), gece yarısı (İstanbul) sıfırlanır,
   bot yeniden başlayınca sıfırdan başlar.
 - İzlenen liste dışındaki pariteler dinlenmez (bildirim yok).
-Ayar: `/ayarlar` → ⚡ Hareket (`moveAlertPct`, 0 = kapalı).
+Ayar: `/ayarlar` → 📊 Kart → Hareket % (`moveAlertPct`, 0 = kapalı).
 
 **⚠️ Short'a karşı** (yalnız 📋 Detay'da, dereceyi etkilemez): **4s gizli PU** — son iki 4 saatlik dipte fiyat daha yüksek dip,
 RSI daha düşük dip (ikinci dip son 10 mum içinde) · **günlük golden cross** — SMA50, SMA200'ün altında ama fark ≤ %2 ve 5 günde daralıyor
@@ -199,7 +198,7 @@ Detay'da direnç ayrıntısı: günlük bölgenin aralığı ve temas sayısı, 
 *koptu* — önceki 10 mumun ≥ 6'sında değmişken son 3 mumda değmedi ve fiyat ≥ 1.5 ATR yukarıda; aksi *serbest*.
 
 ### 🔻 Tepe kurulumu bildirimi (kaldırıldı)
-🔻 Tepe kurulumu bildirimi 24.11.2026'da kaldırıldı (H46–H47'de tabandan farksız: 89 pompada %55 vs taban %59; 112 pompada %55 vs %62); tepe defteri kaydı sürüyor (`/kacan`, `/teyit`, `tepeler.csv`, haftalık rapor). Eski `kind = tepe` kartları `/gecmis`'te görünmeye devam eder; eski `/data/info-settings.json`'daki `peakAlert*` / `chartPeak` anahtarları ve `/konu tepe` bağlantısı yok sayılır.
+🔻 Tepe kurulumu bildirimi 24.11.2026'da kaldırıldı (H46–H47'de tabandan farksız: 89 pompada %55 vs taban %59; 112 pompada %55 vs %62); tepe defteri kaydı sürüyor (`/tepe`, `/tepe teyit`, `tepeler.csv`, haftalık rapor). Eski `kind = tepe` kartları `/gecmis`'te görünmeye devam eder; eski `/data/info-settings.json`'daki `peakAlert*` / `chartPeak` anahtarları ve `/konu tepe` bağlantısı yok sayılır.
 
 ### Kart geçmişi
 Her kart ve ⚡ uyarı `/data/cards.db`'ye (SQLite) yazılır; sonrasında fiyat 5 / 15 / 30 / 60 / 240 dk izlenir
@@ -237,7 +236,7 @@ aynı (Fib 0.236–0.786, günlük bölge / trend çizgisi, 7/30g en yüksek, MA
   özet; 📊 seviyelere göre (pompa, 5+ örnekli seviyeler; azı tek satırda); tanımlar en altta açılır blokta.
   Ör. `/seviye 7 fib`, `/seviye 14 bölge`. Kazanç/kayıp değildir. Backtest aynı tabloyu geçmiş veriden hemen verir (aşağıda).
 
-### Tepe defteri (/kacan, /teyit) ve veri dışa aktarma (/disaaktar)
+### Tepe defteri (/tepe, /tepe teyit) ve veri dışa aktarma (/disaaktar)
 Kart çıksın çıkmasın, **pompadaki her tepe adayı** kaydedilir — "o an her şey nasıldı, sonra düştü mü?" Amaç: short teyidi
 için hangi durumların düşüşe eşlik ettiğini veriden bulmak. Fotoğraftaki "son N dakika" pencereleri (CVD, buyChg, volTrend15,
 spd15 vb.) zamana göre alınır; 1m akışında boşluk varsa yarıdan az mum olan alan boş kalır.
@@ -275,11 +274,11 @@ spd15 vb.) zamana göre alınır; 1m akışında boşluk varsa yarıdan az mum o
 - **Sonrası:** tepeye göre 5 / 15 / 30 / 60 / 240 dk en düşük / en yüksek / kapanış (%).
 - Kartı ve tetik kurallarını etkilemez. `/data/cards.db` → `events` tablosu (haftalık raporla temizlenir). Eşikler `src/config.js` → `events`.
 
-`/kacan [gün]` — yalnız **düştü** sonuçlu adaylar: kartlı/kartsız sayısı, kartsızlarda eksik şart dağılımı ("RSI 85+ yok %62 ·
+`/tepe [gün]` (eski adı `/kacan`, gizli alias) — yalnız **düştü** sonuçlu adaylar: kartlı/kartsız sayısı, kartsızlarda eksik şart dağılımı ("RSI 85+ yok %62 ·
 direnç yok %20 · şart vardı, kart çıkmadı %18"), kartsızların tepe RSI'ı, kartlı/kartsız karşılaştırma, tepeden sonraki düşüş.
 Başlıkta tüm adayların dağılımı (düştü / devam / yatay). Tanımlar açılır blokta.
 
-`/teyit [gün]` — **tüm** adaylar üzerinde ~38 koşul (üst fitil, CVD ayrışması, Bollinger dışı, açık pozisyon artışı, short
+`/tepe teyit [gün]` (eski adı `/teyit`, gizli alias) — **tüm** adaylar üzerinde ~38 koşul (üst fitil, CVD ayrışması, Bollinger dışı, açık pozisyon artışı, short
 likidasyonu, funding, spot prim, piyasa geneli …): o koşul **varken / yokken** adayların yüzde kaçı düştü, farka göre sıralı
 (📈 varken daha sık düşüyor · 📉 varken daha az — devam riski) + 5dk teyit mumu oranları. Her koşul en az 5 örnekle;
 ilk günlerde az örnek olur, backtest hemen geçmiş veriden verir.
@@ -320,7 +319,7 @@ Haftalık rapor zip'ine kapsamdaki (`t < cutoff`) tüm yollar girer; `/disaaktar
 Komut satırından: `fly ssh console` → `cd /app && node src/exportData.js --days 30` → `/data/export/veri.zip`,
 bilgisayara: `fly ssh sftp get /data/export/veri.zip`.
 
-**Bellek:** tepe adayları haftada on binlerce satır (214 sütun) olabilir. `/kacan`, `/teyit`, `/disaaktar`, `/haftalik` ve
+**Bellek:** tepe adayları haftada on binlerce satır (214 sütun) olabilir. `/tepe` (`/kacan`), `/tepe teyit` (`/teyit`), `/disaaktar`, `/haftalik` ve
 haftalık rapor veritabanını **parça parça** okur (100 satır, araya olay döngüsü molası): CSV satırı doğrudan zip'e sıkıştırılır,
 kartlar da `forEachCard` ile parça parça okunur (kolon kümesi için hafif ilk geçiş, ikinci geçişte satırlar), özetler (düşüş defteri, seviye tepkisi, teyit, kurulum) satır tutmayan sayaçlarla hesaplanır ve MD bölüm bölüm zip'e yazılır (sentetik 200 bin temas + 70 bin tepe + 20 bin kartlık haftada süreç belleği tepesi 505 MB → 187 MB; çıktı dosyaları bayt bayt aynı), `/kacan` yalnız "düştü"leri rapor alanlarıyla tutar. Zip içeriği bellekte değil geçici diskte (`os.tmpdir()`) tutulur ve gönderimden sonra silinir. Bu raporlardan (Pazartesi'nin otomatik raporu dahil) aynı anda yalnız biri çalışır; başlangıçtaki mum tohumlaması sürerken haftalık rapor bekler ve `/kacan`, `/teyit`, `/disaaktar`, `/haftalik` "⏳ Başka bir rapor hazırlanıyor" der. Haftalık rapor aynı Pazartesi için 3 kez yarıda kalırsa (yalnız süreç ölümü sayılır, ör. bellek yetmeyip; Telegram gönderim hatası ve build istisnası sayılmaz, 10 dk'da bir yeniden denenir) otomatik deneme durur, veri silinmez; durma bir sonraki Pazartesi slotunda, yeni deploy'da (sayaç `attemptVer` = `FLY_IMAGE_REF` imaj sürümüyle birlikte yazılır; sürüm değişince önceki denemeler sayılmaz ve rapor kendiliğinden yeniden denenir) ya da `/data/weekly-state.json`'dan `attemptSlot`/`attempts` silinince kalkar (`weekly-state.json`: `attemptSlot`, `attempts`, `attemptVer`); log'da açık uyarı yazılır, ön izleme `/haftalik` ile alınabilir. Backtest de aynı defteri hesaplar
 (`backtest-results/tepeler-*.csv`, gruba rapor + teyit tablosu).
@@ -379,7 +378,7 @@ Etiket son `flowK` (6) pencerede fiyat değişimi ile CVD'nin (net akış / haci
 Son pencerenin hacmi önceki pencerelerin ortalamasının ≥ 1.5 katıysa "güçlü", 0.7'den azsa "zayıf hacim"; spot ve futures
 CVD'si ters yöndeyse "⚠️ spot/futures ayrışması". Etiket değişince (ör. günlük Nötr → Toplanıyor) kayda geçer:
 `/akis` (argümansız) son 24 saatin değişikliklerini, `/akis ETH` coinin 5 penceresini ve son değişikliklerini gösterir
-(ayrı bildirim gönderilmez). Eşikler `/ayarlar → 🌊 Akış`: `flowK`, `flowCvdPct`, `flowPricePct`, `flowStrongX`, `flowWeakX`,
+(ayrı bildirim gönderilmez). Eşikler (menüde yok; `/ayar anahtar değer`): `flowK`, `flowCvdPct`, `flowPricePct`, `flowStrongX`, `flowWeakX`,
 `flowBuyPct`, `flowSellPct`. Kapatmak için `SPOT_FLOW=0`.
 
 **🐋 Büyük alım / satım** (`src/bigTrades.js`): aynı evrendeki spot paritelerin işlem akışı (`<sembol>@aggTrade`, tek WebSocket)
@@ -395,20 +394,20 @@ geçmişi, yanda son 7 günün etiket güncellemeleri. Taker alış "piyasa emri
 ### Telegram komutları
 | Komut | Kim | |
 |---|---|---|
-| `/ayarlar` | herkes görür, yöneticiler değiştirir (Grafik RSI herkese açık) | ana sayfa: bölümler + özet değerler (RSI kartı · Direnç · Derece · Hacimli mum · ⚡ Hareket · Bildirim · Grafik · 🌊 Akış · İzlenen coinler) → bölüm: her ayar bir buton (aç-kapa ayarları tek dokunuşla) → sayısal ayar: kendi sayfasında −5/−1/+1/+5 adım ve ↺ Varsayılan · ana sayfada **↺ Tümünü varsayılana döndür**, bölümde **↺ Bu bölümü varsayılana döndür** (değişen ayarları listeleyip onay ister) |
-| `/ayar anahtar değer` · `/ayar sifirla` | yönetici | ör. `/ayar rsiMin 95`, `/ayar levelMaxPct 2`; `sifirla` tüm ayarları varsayılana döndürür ve kaç ayarın değiştiğini yazar |
+| `/ayarlar` | herkes görür, yöneticiler değiştirir (Grafik RSI herkese açık) | ana sayfa: 5 bölüm + özet değerler (📊 Kart · 🎯 Direnç · 🏅 Derece · 🖼 Grafik · 🌐 İzlenen coinler; toplam 24 ayar) → bölüm: her ayar bir buton (aç-kapa ayarları tek dokunuşla) → sayısal ayar: kendi sayfasında −5/−1/+1/+5 adım ve ↺ Varsayılan · ana sayfada **↺ Tümünü varsayılana döndür**, bölümde **↺ Bu bölümü varsayılana döndür** (değişen ayarları listeleyip onay ister). Menüde olmayan ayarlar (hacimli mum, akış, Ichimoku, RSI periyodu …) silinmedi: `/ayar liste` ile görünür, `/ayar anahtar değer` ile değişir |
+| `/ayar anahtar değer` · `/ayar liste` · `/ayar sifirla` | yönetici | ör. `/ayar rsiMin 95`, `/ayar chartFib kapat`; `/ayar` (argümansız) ya da `/ayar liste` menüdekiler dahil tüm anahtarları, kısa adı ve güncel değeri yazar (yalnız okuma); `sifirla` tüm ayarları varsayılana döndürür ve kaç ayarın değiştiğini yazar |
 | `/coin ETH` | herkes | coinin anlık durumu (şart aranmadan) |
-| `/sustur ETH [dk]` · `/ac ETH` · `/sessiz` | yönetici / herkes | susturma |
+| `/sustur [ETH [dk]]` | liste herkes, sustur/aç yönetici | argümansız: susturulanlar listesi · `/sustur ETH 30`: sustur (varsayılan 60 dk) · `/sustur ETH 0`: susturmayı aç. Eski `/ac` ve `/sessiz` çalışır, menüde ve `/yardim`'da görünmez |
 | `/takip [ETH]` | liste herkes, ekle-çıkar yönetici | takipteki coinlerin kartları her zaman sesli |
 | `/gecmis ETH [adet]` · `/istatistik [gün]` | herkes | kart geçmişi ve sınıf istatistiği |
 | `/akis [ETH]` | herkes | spot/futures alım-satım akışı (1s/4s/günlük/haftalık/aylık) ve Toplanıyor/Dağıtım etiketi; argümansız: son etiket değişiklikleri |
-| `/kacan [gün]` | herkes | tepe defteri: pompa tepesinden düşüşler, kartlı/kartsız, kartsızlarda eksik şart |
-| `/teyit [gün]` | herkes | short teyidi: hangi koşul varken tepe adayları daha sık düştü (varken / yokken) |
+| `/tepe [gün]` | herkes | tepe defteri: pompa tepesinden düşüşler, kartlı/kartsız, kartsızlarda eksik şart |
+| `/tepe teyit [gün]` | herkes | short teyidi: hangi koşul varken tepe adayları daha sık düştü (varken / yokken) |
 | `/disaaktar [gün]` | yönetici | istatistik verisi CSV olarak özelden (tepeler, kartlar, temaslar, dipler, destekler, akış) |
 | `/haftalik` | yönetici | haftalık dosyanın (MD'yi de içeren tek zip) ön izlemesi özelden (silmez); asıl dosya Pazartesi 03:01'de gruba gider |
 | `/seviye [gün] [ad]` | herkes | seviye tepkisi: temastan sonra çekilme / 3dk EMA21'e dönüş / kırılım (ör. `/seviye 7 fib`) |
 | `/konu [ad]` · `/konu sil ad` | liste herkes, bağlama yönetici | konulu grupta yönlendirme |
-| `/durum` · `/benkimim` · `/yardim` | herkes | `/durum`: izlenen/hazır coin, **geride kalan coinler** (son 3 dk'da 1m mumu gelmeyen), son 5 dk'da işlenen mum sayısı, **gecikme** (mum kapanışı → bot işledi; ort / en fazla, Binance ve yerel kısım ayrı) ve işlem yükü. Heartbeat ayrıca CPU %, steal % (paylaşımlı CPU kotası) ve event loop gecikmesini yazar. Gecikme 20 sn'yi aşarsa ya da geride coin varsa `fly logs`'ta `[UYARI]` |
+| `/durum` · `/yardim` (`/benkimim`, `/adminyenile` çalışır, menüde yok) | herkes | `/durum`: izlenen/hazır coin, **geride kalan coinler** (son 3 dk'da 1m mumu gelmeyen), son 5 dk'da işlenen mum sayısı, **gecikme** (mum kapanışı → bot işledi; ort / en fazla, Binance ve yerel kısım ayrı) ve işlem yükü. Heartbeat ayrıca CPU %, steal % (paylaşımlı CPU kotası) ve event loop gecikmesini yazar. Gecikme 20 sn'yi aşarsa ya da geride coin varsa `fly logs`'ta `[UYARI]` |
 
 Yönetici: `TELEGRAM_ADMIN_IDS` (virgüllü kullanıcı ID'leri; `/benkimim` ile öğrenilir) tanımlıysa o liste,
 değilse **grubun yöneticileri**. Ayarlar `/data/info-settings.json`'a yazılır → deploy sonrası korunur.
@@ -487,7 +486,7 @@ src/
 ├── infoSettings.js   # Ayarlar (varsayılan config.info, değişiklikler /data/info-settings.json)
 ├── infoStats.js      # Kart sınıfları + "sonrası" medyanları (backtest ve /istatistik ortak)
 ├── cardStore.js      # Kart geçmişi (SQLite /data/cards.db) + 5/15/30/60/240 dk takip + seviye tepkisi tablosu
-├── eventLog.js       # Tepe defteri: pompa tepe adayı → düştü/devam/yatay, kartlı/kartsız, /kacan, /teyit (canlı + backtest ortak)
+├── eventLog.js       # Tepe defteri: pompa tepe adayı → düştü/devam/yatay, kartlı/kartsız, /tepe, /tepe teyit (canlı + backtest ortak)
 ├── peakFeatures.js   # Tepe adayı ek özellikleri: CVD, mum yapısı, Bollinger, hız, piyasa, zaman, coin geçmişi
 ├── marketData.js     # Binance ek verisi: açık pozisyon, long/short, emir defteri, spot, baz, likidasyon akışı
 ├── spotFlow.js       # Spot/futures alım-satım akışı (1s/4s/günlük/haftalık/aylık) → flow.db, Toplanıyor/Dağıtım etiketi, /akis

@@ -199,7 +199,7 @@ function checklist(snap, s) {
 }
 
 /**
- * Derece şartları (gradeBy 'sart3'): EMA21 ayrışma · 1s RSI · 15m RSI — 18–20.10 kart verisinde sonucu ayıran üçü —
+ * Derece şartları: EMA21 ayrışma · 1s RSI · 15m RSI — 18–20.10 kart verisinde sonucu ayıran üçü —
  * ve 5dk ATR ≥ gradeAtr5Pct (1.2). 18–20.10'da tepe adayıyla eşleşen 374 kartta ATR şartıyla
  * derece 4: 28 kart (6 coin) %75 aşağıda, medyan dip −%8.3 (ATR'siz 17 kart / 4 coin %71, −%6.8). Örnek küçük.
  */
@@ -235,7 +235,6 @@ function gradeFrom(snap, s, c) {
 /** Gölge (eski) derece: macd, stoch ve rsi3hi şartı kapalı hesaplanır — yalnız kayıt için. */
 function gradeOldOf(snap, s) {
   if (!(snap.hits >= s.minTFs)) return 0;   // rsiGrade ile aynı: `grade` 0 ise gradeOld da 0 (kıyaslanabilir)
-  if ((s.gradeBy ?? 'sart3') === 'liste') return gradeOf(snap, s);
   return gradeFrom(snap, s, { ...gradeConds(snap, s), macd: false, stoch: false, rsi3hi: false });
 }
 
@@ -255,20 +254,12 @@ function gradeAudit(snap, s) {
 
 /**
  * RSI şartından bağımsız derece (1–4).
- * sart3: direnç yoksa (fiyat keşfi) en fazla gradeNoLevelMax (3) — 18–20.10'da direnç yokken 3 şart %60 aşağıda ve
+ * Direnç yoksa (fiyat keşfi) en fazla gradeNoLevelMax (3) — 18–20.10'da direnç yokken 3 şart %60 aşağıda ve
  * 60 dk'da önce medyan +%5.6 yükseldi (direnç varken %77 / +%1.3). SFP kartı da aynı kırpmaya tabidir
  * (seviyesiz SFP en fazla gradeNoLevelMax).
  */
 function gradeOf(snap, s) {
-  if ((s.gradeBy ?? 'sart3') !== 'liste') {
-    const c = gradeConds(snap, s);
-    return gradeFrom(snap, s, c);
-  }
-  const sc = snap.check ? snap.check.score : 0;
-  if (sc >= (s.grade4Min ?? 7)) return 4;
-  if (sc >= (s.grade3Min ?? 5)) return 3;
-  if (sc >= (s.grade2Min ?? 3)) return 2;
-  return 1;
+  return gradeFrom(snap, s, gradeConds(snap, s));
 }
 
 function rsiGrade(snap, s) {
@@ -645,7 +636,6 @@ function dayKey(t) {
   } catch { return new Date(t).toISOString().slice(0, 10); }
 }
 
-const GRADE_TXT = { 0: 'şart dışı', 1: 'kart şartı', 2: 'kontrol listesi', 3: 'kontrol listesi', 4: 'kontrol listesi' };
 
 const AFTER_SETUP_MS = 60 * 60_000;
 
@@ -687,12 +677,9 @@ function createTracker() {
       line(`RSI ${s.rsiMin} altına indi`, RSI_TFS.filter(tf => !above.includes(tf) && prevAbove.includes(tf)));
       if (s.rsiMin2 > s.rsiMin) line(`RSI ${s.rsiMin2} üstüne çıktı`, RSI_TFS.filter(tf => snap.rsi[tf].v >= s.rsiMin2 && !(L.above2 || []).includes(tf)));
       line(`RSI ${s.strongRsi} üstüne çıktı`, RSI_TFS.filter(tf => snap.rsi[tf].v >= s.strongRsi && !L.strong.includes(tf)));
-      const sc = snap.check?.score, psc = L.score;
-      const liste = s.gradeBy === 'liste';   // sart3'te kontrol listesi dereceye girmez → yenilik sayılmaz
+      // Kontrol listesi dereceye girmez → puan değişimi yenilik sayılmaz
       if (snap.grade !== (L.grade ?? snap.grade)) {
-        out.push(`Derece ${snap.grade > L.grade ? 'yükseldi' : 'düştü'}: ${L.grade} → ${snap.grade}${liste ? (sc != null ? ` (kontrol ${sc}/${snap.check.total})` : ` (${GRADE_TXT[snap.grade]})`) : ''}`);
-      } else if (liste && sc != null && psc != null && sc !== psc) {
-        out.push(`Kontrol listesi ${psc}/${snap.check.total} → ${sc}/${snap.check.total}`);
+        out.push(`Derece ${snap.grade > L.grade ? 'yükseldi' : 'düştü'}: ${L.grade} → ${snap.grade}`);
       }
       const dKey = snap.discovery ? lvKey(snap.discovery.broken) : null;
       const discNew = dKey && dKey !== L.discKey;
