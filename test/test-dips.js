@@ -204,7 +204,7 @@ const now = Date.UTC(2026, 9, 5, 0, 2);
   st.addDip({ ...e, id: 'W1', t: old }); st.addDip({ ...e, id: 'W2', t: old + MIN, outcome: 'yatay' }); st.addDip({ ...e, id: 'W3', t: now - 3_600_000 });   // W3 son 5 saatte
   st.addEvent({ id: 'E1', symbol: 'BUSDT', t: old, price: 2, dropT: null, dropMin: null, card: false, cardGrade: null, outcome: 'yatay', feat: {}, out: {} });
   const w = await W.buildWeekly(st, { now, s: cfg.info, E: cfg.events });
-  const Z = unzip(w.files[0].buf);
+  const Z = unzip(w.files[0].buf); w.cleanup();
   assert(Object.keys(Z).includes('dipler.csv'), 'zip: ' + Object.keys(Z).join(','));
   const lines = Z['dipler.csv'].replace('﻿', '').trim().split('\n');
   assert.deepStrictEqual(lines[0].split(','), dipCols(), 'dipler.csv başlığı = dipCols');
@@ -223,10 +223,10 @@ const now = Date.UTC(2026, 9, 5, 0, 2);
   // dip kaydı yoksa dosya açılmaz (eski zip içeriği aynı)
   const stE = createCardStore({ file: dir + '/empty.db', logger: { log() {}, error: x => { throw new Error(x); } } });
   const we = await W.buildWeekly(stE, { now, s: cfg.info, E: cfg.events });
-  assert(!Object.keys(unzip(we.files[0].buf)).includes('dipler.csv')); stE.close();
+  assert(!Object.keys(unzip(we.files[0].buf)).includes('dipler.csv')); we.cleanup(); stE.close();
   // /disaaktar
   const ex = await buildExports(st, 7, now);
-  const ZX = unzip(ex.files[0].buf);
+  const ZX = unzip(ex.files[0].buf); ex.cleanup();
   assert(ZX['dipler.csv'] && ZX['dipler.csv'].replace('﻿', '').split('\n')[0] === dipCols().join(',') && ex.counts.dipler === 3, '/disaaktar dipler.csv: ' + Object.keys(ZX));
   // gönderim başarılı → dips de silinir; başarısız → silinmez
   let fail = true;

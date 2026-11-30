@@ -55,7 +55,7 @@ assert(!w.md.includes('Eski derece'), 'gradeOld olmayan eski kartlarda eski dere
   const stO = createCardStore({ file: dir + '/oldcards.db', logger: { log() {}, error: x => { throw new Error(x); } } });
   stO.add({ id: 'O1', kind: 'card', symbol: 'AUSDT', t: old, seq: 1, price: 1, data: { grade: 3, hits: 2, rsi: { '3m': 91, '5m': 92, '15m': 88 } } });
   const wo = await W.buildWeekly(stO, { now, s: cfg.info, E: cfg.events });
-  assert(wo.counts.cards === 1 && !wo.md.includes('Filtre dışı kart:'), 'snapOk alanı olmayan haftada filtre dışı satırı yok'); stO.close();
+  assert(wo.counts.cards === 1 && !wo.md.includes('Filtre dışı kart:'), 'snapOk alanı olmayan haftada filtre dışı satırı yok'); wo.cleanup(); stO.close();
 }
 const dcsv = Z['tepeler.csv'];
 {
@@ -85,7 +85,7 @@ assert(Z['temaslar.csv'].split('\n')[0].trim().split(',').slice(-2).join() === '
   assert(w.md.includes('- Filtre dışı kart (kartlar.csv'), 'Sütunlar açıklaması');
 }
 assert(Z['kartlar.csv'].trim().split('\n').length === 3 && Z['temaslar.csv'].includes('3dk EMA21'));
-fs.writeFileSync(dir + '/' + w.files[0].name, w.files[0].buf);
+fs.writeFileSync(dir + '/' + w.files[0].name, w.files[0].buf); w.cleanup();
 assert(w.files.every(f => !f.name.endsWith('.md')));
 console.log(w.md.split('\n').slice(0, 40).join('\n'));
 ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join(', ')}) — kapsam rapordan 5 saat öncesine kadar (son 5 saat sonraki haftaya); MD'de özet + olay satırları (tepki seviyesi, VWAP σ, dip ve destek, eksik şart)`);
@@ -142,7 +142,7 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
   let trows = 0; for (const f of wb.files) for (const [k, v] of Object.entries(unzip(f.buf))) if (k.startsWith('temaslar')) trows += v.trim().split('\n').length - 1;
   assert.strictEqual(trows, NT, 'tüm temaslar zip parçalarında');
   assert(wb.md.includes(`${NT} temas`), 'MD seviye tepkisi özeti');
-  assert(wb.md.includes(`… ve ${N / 5 - 300} düşüş daha`) && wb.md.length < 400e3, 'MD sınırlı');
+  assert(wb.md.includes(`… ve ${N / 5 - 300} düşüş daha`) && wb.md.length < 400e3, 'MD sınırlı'); wb.cleanup();
   assert(peak < 150e6, 'bellek artışı sınırlı: ' + (peak / 1e6).toFixed(0) + ' MB');
   assert(ticks >= ms / 20 * 0.3, 'olay döngüsü bloklanmadı: ' + ticks + ' tik / ' + ms + ' ms');
   st2.close();
@@ -217,22 +217,37 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
   assert.strictEqual(await mk(f4).tick(t), 'sent');
   const f5 = dir + '/ws5.json'; fs.writeFileSync(f5, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot - 7 * 24 * H, attempts: 9 }));
   assert.strictEqual(await mk(f5).tick(t), 'sent');
-  // ağ hatası (gönderim başarısız) sayaç artar ama silinmez
+  // geçici hata (süreç yaşıyor): gönderim false ya da build istisnası sayacı artırmaz → 10 dk'lık yeniden deneme sürer
+  {
+    const f6 = dir + '/ws6.json'; fs.writeFileSync(f6, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 2 }));
+    const j6 = mk(f6, { send: async () => false });
+    assert.strictEqual(await j6.tick(t), 'fail');
+    assert.strictEqual(JSON.parse(fs.readFileSync(f6, 'utf8')).attempts, 2, 'send false: sayaç geri alındı');
+    const f7 = dir + '/ws7.json'; fs.writeFileSync(f7, JSON.stringify({ lastSlot: slot - 7 * 24 * H }));
+    const j7 = mk(f7, { send: async () => false });
+    assert.strictEqual(await j7.tick(t), 'fail'); const s7 = JSON.parse(fs.readFileSync(f7, 'utf8'));
+    assert(s7.attempts === undefined && s7.attemptSlot === undefined, 'send false (ilk deneme): alanlar silindi');
+    assert.strictEqual(await j7.tick(t + 11 * MIN), 'fail'); assert.strictEqual(JSON.parse(fs.readFileSync(f7, 'utf8')).attempts, undefined, 'tekrarlı geçici hata sayacı şişirmez');
+    const f8 = dir + '/ws8.json'; fs.writeFileSync(f8, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 1 }));
+    const bad = { since() { throw new Error('db'); }, forEachEvent: async () => {} };
+    const j8 = W.createWeeklyJob({ store: bad, file: f8, getSettings: () => cfg.info, E: cfg.events, logger: { log() {}, warn() {}, error() {} }, send: async () => true, purge: () => {} });
+    assert.strictEqual(await j8.tick(t), 'fail'); assert.strictEqual(JSON.parse(fs.readFileSync(f8, 'utf8')).attempts, 1, 'build istisnası: sayaç geri alındı');
+  }
   st4.close();
-  ok('Sigorta: canRun=false iken tick çalışmaz (sayaç artmaz); build öncesi attempts diske yazılır; 3 yarıda kalmada otomatik deneme durur (tek açık log, veri silinmez); 2 deneme sürer; eski slotun sayacı yok sayılır; eski state dosyası okunur; başarıda sıfırlanır');
+  ok('Sigorta (yalnız süreç ölümünü sayar; send false ve build istisnası geri alır): canRun=false iken tick çalışmaz (sayaç artmaz); build öncesi attempts diske yazılır; 3 yarıda kalmada otomatik deneme durur (tek açık log, veri silinmez); 2 deneme sürer; eski slotun sayacı yok sayılır; eski state dosyası okunur; başarıda sıfırlanır');
 }
 
 // ── 7) Ağır-iş kilidi: tohumlama / çalışan iş sürerken ikinci iş başlamaz ──
 {
-  const { createHeavyLock } = require(`${REPO}/src/infoTelegram`);
+  const { createHeavyLock, HEAVY_REJECTED } = require(`${REPO}/src/infoTelegram`);
   let seeding = true; const lk = createHeavyLock({ blocked: () => seeding });
-  assert(lk.busy() && lk.blocked()); assert.strictEqual(await lk.run(async () => 'x'), null, 'tohumlama sürerken çalışmaz');
+  assert(lk.busy() && lk.blocked()); assert.strictEqual(await lk.run(async () => 'x'), HEAVY_REJECTED, 'tohumlama sürerken çalışmaz');
   seeding = false; assert(!lk.busy());
   let release; const p = lk.run(() => new Promise(r => { release = r; }));
-  assert(lk.busy() && !lk.blocked()); assert.strictEqual(await lk.run(async () => 'y'), null, 'çalışırken ikinci iş reddedilir');
+  assert(lk.busy() && !lk.blocked()); assert.strictEqual(await lk.run(async () => 'y'), HEAVY_REJECTED, 'çalışırken ikinci iş reddedilir');
   release('ok'); assert.strictEqual(await p, 'ok'); assert(!lk.busy());
   await lk.run(async () => { throw new Error('x'); }).catch(() => {}); assert(!lk.busy(), 'hata sonrası kilit açılır');
-  ok('Ağır-iş kilidi: tohumlama sürerken ve başka iş çalışırken run() null döner (komut ⏳ yanıtı verir), bitince/hatada kilit açılır');
+  ok('Ağır-iş kilidi: tohumlama sürerken ve başka iş çalışırken run() HEAVY_REJECTED döner (komut ⏳ yanıtı verir), bitince/hatada kilit açılır');
 }
   console.log('\n' + R.join('\n'));
 })().catch(e => { console.error(e); process.exit(1); });

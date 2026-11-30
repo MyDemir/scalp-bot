@@ -30,11 +30,12 @@ function normSym(x) {
   return s.endsWith('USDT') ? s : s + 'USDT';
 }
 
+const HEAVY_REJECTED = Symbol('heavy-rejected');
 const HEAVY_BUSY_TEXT = '⏳ Başka bir rapor hazırlanıyor — birazdan tekrar dene.';
 
 /**
  * Ağır-iş kilidi (haftalık rapor, /haftalik, /disaaktar, /kacan, /teyit aynı anda tek). `blocked()` dış koşuldur
- * (ör. başlangıç tohumlaması sürerken ağır rapor başlamaz). run(fn): doluysa null döner, değilse fn() sonucu.
+ * (ör. başlangıç tohumlaması sürerken ağır rapor başlamaz). run(fn): doluysa HEAVY_REJECTED döner, değilse fn() sonucu.
  * @returns {{busy():boolean, blocked():boolean, run(fn):Promise<any>}}
  */
 function createHeavyLock({ blocked = () => false } = {}) {
@@ -43,7 +44,7 @@ function createHeavyLock({ blocked = () => false } = {}) {
     busy: () => running || !!blocked(),
     blocked: () => !!blocked(),
     async run(fn) {
-      if (running || blocked()) return null;
+      if (running || blocked()) return HEAVY_REJECTED;
       running = true;
       try { return await fn(); } finally { running = false; }
     },
@@ -247,7 +248,7 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
   const heavy = async fn => {
     if (lock.busy()) return HEAVY_BUSY_TEXT;
     const r = await lock.run(fn);
-    return r === null ? HEAVY_BUSY_TEXT : r;
+    return r === HEAVY_REJECTED ? HEAVY_BUSY_TEXT : r;
   };
   const adminOnly = fn => async (args, msg) => ((await telegram.isAdmin(msg.from?.id)) ? fn(args, msg) : 'Bu komut için grup yöneticisi olmalısın.');
 
@@ -581,4 +582,4 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
   return { menu, onCallback, commands, normSym };
 }
 
-module.exports = { installInfoTelegram, createHeavyLock, normSym, px };
+module.exports = { installInfoTelegram, createHeavyLock, HEAVY_REJECTED, normSym, px };

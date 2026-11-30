@@ -309,19 +309,22 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
       if (!warned) { warned = true; logger.error(`[HAFTALIK] ${new Date(slot).toISOString()} raporu ${prev} kez yarıda kaldı, otomatik deneme durdu; veri silinmedi`); }
       return null;
     }
+    // Sayaç yalnız SÜREÇ ÖLÜMÜNÜ sayar: gönderim hatası ya da build istisnası (süreç yaşıyor) sayacı geri alır, 10 dk'lık yeniden deneme sürer
+    const rollback = () => { if (prev > 0) state.attempts = prev; else { delete state.attemptSlot; delete state.attempts; } save(); };
     running = true;
     let w = null;
     try {
-      state.attemptSlot = slot; state.attempts = prev + 1; save();         // build ÖNCE yazılır: süreç çökerse sayaç kalır
+      state.attemptSlot = slot; state.attempts = prev + 1; save();         // build ÖNCE yazılır: süreç ölürse (OOM) sayaç kalır
       w = await buildWeekly(store, { now, s: getSettings(), E });
       const caption = `📦 <b>Haftalık istatistik</b> · ${w.label}\n${w.counts.cards} kart · ${w.counts.drops} düşüş · ${w.counts.touches} seviye teması`;
       const ok = await send(w.files, caption);
-      if (!ok) { retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
+      if (!ok) { rollback(); retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
       purge(w.cutoff);
       state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; save();
       logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
       return 'sent';
     } catch (err) {
+      rollback();
       retryAt = now + 10 * MIN;
       logger.error(`[HAFTALIK] hata: ${err?.stack || err}`);
       return 'fail';

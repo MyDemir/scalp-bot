@@ -145,13 +145,13 @@ const flow = createSpotFlow({ file: path.join(dir, 'flow.db'), fetchFn, futuresK
 
   // CSV
   const fakeStore = { since: () => [], touchesSince: () => [] };
-  const { files, counts } = await buildExports(fakeStore, 30, now, { flow });
-  assert(counts.akis > 0 && files.length === 1);
+  const { files, counts, cleanup } = await buildExports(fakeStore, 30, now, { flow });
+  assert(counts.akis > 0 && files.length === 1); cleanup();
   const rowsCsv = flow.rowsSince(now - 30 * DAY);
   const e = rowsCsv.find(x => x.symbol === 'ETHUSDT' && x.market === 'spot' && x.tf === '4h');
   assert(e && e.vol_usd === 1000 && Number.isFinite(e.buy_pct) && 'net_usd' in e && e.time.endsWith('Z'));
   const plain = await buildExports(fakeStore, 30, now);
-  assert.strictEqual(plain.counts.akis, undefined);
+  assert.strictEqual(plain.counts.akis, undefined); plain.cleanup();
   ok(`CSV: akis.csv ${counts.akis} satır (toplam/alış/satış/net $, alış %), flow verilmezse eklenmiyor`);
 
   // Ö-1: akis.csv akıtılarak yazılır; başlık ve satırlar eski colsOf(rowsSince) çıktısıyla birebir aynı
@@ -161,7 +161,7 @@ const flow = createSpotFlow({ file: path.join(dir, 'flow.db'), fetchFn, futuresK
   assert.deepStrictEqual([...flow.iterateSince(now - 30 * DAY)], all, 'iterateSince = rowsSince');
   assert.deepStrictEqual(Object.keys(all[0]), FLOW_EXPORT_COLS, 'sabit kolon listesi = satır anahtarları');
   const oldCols = colsOf(all);
-  const zf = require('./unzip')((await buildExports(fakeStore, 30, now, { flow })).files[0].buf)['akis.csv'];
+  const zf0 = await buildExports(fakeStore, 30, now, { flow }); const zf = require('./unzip')(zf0.files[0].buf)['akis.csv']; zf0.cleanup();
   const hdr = csvHeader(oldCols);
   assert.strictEqual(zf, hdr + all.map(r => csvLine(r, oldCols)).join(''), 'akis.csv eski colsOf(rows) çıktısıyla bayt bayt aynı');
   const hdrCols = hdr.replace(/^\uFEFF/, '').trim().split(',');
@@ -177,7 +177,7 @@ const flow = createSpotFlow({ file: path.join(dir, 'flow.db'), fetchFn, futuresK
 
   // Sayfalama: küçük parça (7) sınırlarında da çıktı bayt bayt aynı
   for (const flowChunk of [1, 7, all.length, 5000]) {
-    const zc = require('./unzip')((await buildExports(fakeStore, 30, now, { flow, flowChunk })).files[0].buf)['akis.csv'];
+    const zc0 = await buildExports(fakeStore, 30, now, { flow, flowChunk }); const zc = require('./unzip')(zc0.files[0].buf)['akis.csv']; zc0.cleanup();
     assert.strictEqual(zc, zf, `flowChunk=${flowChunk}: çıktı aynı`);
   }
   // Boş akış: eski davranış korunur (akis.csv yazılır, başlık colsOf([]) = yalnız derece kolonları, sayaç 0)
@@ -185,7 +185,7 @@ const flow = createSpotFlow({ file: path.join(dir, 'flow.db'), fetchFn, futuresK
     const fe = createSpotFlow({ file: path.join(dir, 'empty.db'), fetchFn: null, futuresKlines, getSymbols: () => [], now: () => now, logger: quiet });
     const ee = await buildExports(fakeStore, 30, now, { flow: fe });
     assert.strictEqual(ee.counts.akis, 0);
-    assert.strictEqual(require('./unzip')(ee.files[0].buf)['akis.csv'], csvHeader(colsOf([])));
+    assert.strictEqual(require('./unzip')(ee.files[0].buf)['akis.csv'], csvHeader(colsOf([]))); ee.cleanup();
     fe.close();
   }
   ok('Sayfalama: parça 1/7/tümü/5000 aynı bayt, boş akışta akis.csv eski başlıkla yazılıyor (sayaç 0)');
