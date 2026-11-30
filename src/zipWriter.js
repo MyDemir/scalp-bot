@@ -4,13 +4,13 @@
  * Küçük ZIP yazıcı (ek paket yok, Node zlib) — büyük CSV'leri bellekte metin olarak biriktirmeden sıkıştırır.
  * Sıkıştırılmış içerik BELLEKTE değil geçici diskte tutulur (512 MB makinede Buffer kopyaları OOM'a yol açmasın).
  *
- *   const z = createZipSet('veri-2026-H42', { maxBytes: 40e6 });
+ *   const z = createZipSet('veri-2026-H42', { maxBytes: ZIP_MAX_BYTES });
  *   const e = z.entry('tepeler.csv', '﻿id,symbol,…\n');   // başlık her parçada tekrarlanır
  *   await e.write('satır\n'); …; const files = await z.finish()
  *     → [{ name: 'veri-2026-H42.zip', type, path, get buf() }]   (buf her erişimde dosyayı okur)
  *   files.cleanup()   // geçici klasörü siler (z.cleanup() ile aynı) — çağıran finally içinde çağırır
  *
- * Telegram'ın dosya sınırı 50 MB: bir zip `maxBytes`'ı (sıkıştırılmış) aşarsa o anki dosya kapatılır ve
+ * Her zip dosyası 30 MB'ın altında kalır (Telegram sınırı 50 MB): bir zip `maxBytes`'ı (sıkıştırılmış) aşarsa o anki dosya kapatılır ve
  * kalan satırlar yeni bir zip'e (`…-2.zip`, dosya adı `tepeler-2.csv`) yazılır.
  * Telefonda (Android / iOS Dosyalar) zip doğrudan açılır.
  */
@@ -19,6 +19,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+
+// Her zip parçası için tek sınır: kullanıcı kesin isteği her dosya < 30 MB (30.000.000 bayt).
+// Kontrol her yazmadan sonra yapılır; kapanışta eklenen deflate kuyruğu, yerel başlık, merkez dizin ve son
+// yazılan 256 KB'lık dilim sınırı aşabilir (toplam ~0,5 MB'tan az), bu yüzden varsayılan 2 MB pay bırakır.
+const ZIP_HARD_LIMIT = 30_000_000;
+const ZIP_MAX_BYTES = 28_000_000;
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -140,7 +146,7 @@ function writeZipFile(entries, outFile, when = new Date()) {
  * Boyut sınırlı zip kümesi. entry(ad, başlık) → { write(satır), rows } ;
  * finish() → [{ name, type, path, get buf() }] (+ .cleanup()). `dir` verilmezse os.tmpdir() altında mkdtemp.
  */
-function createZipSet(base, { maxBytes = 40e6, dir = null } = {}) {
+function createZipSet(base, { maxBytes = ZIP_MAX_BYTES, dir = null } = {}) {
   const ownDir = !dir;
   const tmp = dir || fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
   if (!ownDir) fs.mkdirSync(tmp, { recursive: true });
@@ -198,4 +204,4 @@ function createZipSet(base, { maxBytes = 40e6, dir = null } = {}) {
   return { entry, finish, cleanup, get dir() { return tmp; } };
 }
 
-module.exports = { createZipSet, zipBuffer, createEntry, crc32 };
+module.exports = { ZIP_MAX_BYTES, ZIP_HARD_LIMIT, createZipSet, zipBuffer, createEntry, crc32 };

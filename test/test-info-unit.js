@@ -462,6 +462,12 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   one('rsi_1m', 85, 'v3_rsi1m'); assert.strictEqual(setupScore({ ...none, rsi_1m: 84.9 }).v3_rsi1m, 0, 'rsi 84.9 → 0');
   one('bbB_15m', 1.01, 'v3_bb15'); assert.strictEqual(setupScore({ ...none, bbB_15m: 1 }).v3_bb15, 0, 'bbB tam 1 → 0 (> 1)');
   one('stochCross', 'down', 'v3_stoch5');
+  // v3_stoch5: kesişim yok ama Stoch hesaplandı (stochK sayı) → 0; hiç hesaplanamadı → null; v3S toplamı değişmez
+  { const nc = { rsi_1m: 90, bbB_15m: 2, stochCross: null, volx_3m: 5, liqShortPct15: 1 };
+    const calc = setupScore({ ...nc, stochK: 55 }), nocalc = setupScore(nc);
+    assert.strictEqual(calc.v3_stoch5, 0, 'stochK var, kesişim yok → 0'); assert.strictEqual(nocalc.v3_stoch5, null, 'stochK yok → null');
+    assert.strictEqual(calc.v3S, nocalc.v3S, 'v3S aynı'); assert.strictEqual(setupScore({ stochCross: null, stochK: 55 }).v3_stoch5, 0);
+    assert.strictEqual(setupScore({ stochCross: null, stochK: null }).v3_stoch5, null); assert.strictEqual(setupScore({ stochCross: 'down', stochK: 90 }).v3_stoch5, 1); }
   one('volx_3m', 3, 'v3_vol3'); assert.strictEqual(setupScore({ ...none, volx_3m: 2.99 }).v3_vol3, 0);
   one('liqShortPct15', 0.001, 'v3_liq'); assert.strictEqual(setupScore({ ...none, liqShortPct15: 0 }).v3_liq, 0, 'liq 0 → 0');
   assert.strictEqual(setupScore({ rsi_1m: 90, bbB_15m: 2, stochCross: 'down', volx_3m: 5, liqShortPct15: 1 }).v3S, 5, 'hepsi → 5');

@@ -268,7 +268,7 @@ const A = run();
   const same = B.cards.filter(x => evBy.has(x.t));
   assert(same.length > 0, 'tepe kaydı ile aynı mumda kart var');
   for (const x of same) {
-    const e = evBy.get(x.t); const ref = setupScore({ rsi_1m: e.feat.rsi_1m, bbB_15m: e.feat.bbB_15m, stochCross: e.feat.stochCross, volx_3m: e.feat.volx_3m, liqShortPct15: e.feat.liqShortPct15 });
+    const e = evBy.get(x.t); const ref = setupScore({ rsi_1m: e.feat.rsi_1m, bbB_15m: e.feat.bbB_15m, stochCross: e.feat.stochCross, stochK: e.feat.stochK, volx_3m: e.feat.volx_3m, liqShortPct15: e.feat.liqShortPct15 });
     assert.deepStrictEqual(x.v3, ref, 'kart v3 = tepe kaydı v3 (' + x.t + ')');
     assert.strictEqual(x.v3.v3S, e.feat.v3S, 'tepeler.csv v3S ile eşit');
   }

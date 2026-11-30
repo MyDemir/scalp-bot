@@ -5,7 +5,7 @@
  *
  *   Dosya    : veri-<yıl>-H<hafta>.zip (tek belge) — haftalik-<yıl>-H<hafta>.md (okunur özet + olay listesi) · tepeler.csv (tüm tepe adayları) · kartlar.csv · temaslar.csv
  *              · dipler.csv (dip defteri) · destekler.csv (destek temasları) — ikisi kayıt varsa (Sheets / Excel / Python)
- *              Zip 40 MB'ı aşarsa (Telegram sınırı 50 MB) kalan satırlar veri-…-2.zip'e geçer.
+ *              Her zip < 30 MB; aşarsa (sınır 28 MB'ta kapanır) kalan satırlar veri-…-2.zip'e geçer.
  *   Bellek   : tepe adayları (haftada on binlerce, 214 sütun) ve seviye temasları (haftada ~50 bin) veritabanından PARÇA
  *              PARÇA okunur, CSV satırı doğrudan zip'e sıkıştırılır; özet sayaçlarla / yalnız özetin kullandığı alanlarla
  *              hesaplanır — hiçbir anda tüm hafta bellekte tutulmaz. (Temaslar önceden tümüyle okunup CSV için düz
@@ -28,7 +28,7 @@ const zlib = require('zlib');
 const { rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
 const { createSetupAcc } = require('./setupTable');
 const { flatDrop, dropCols, teyitText, createTeyitAcc, createDropAcc, DEFAULTS: DROP_DEFAULTS, slimDrop, csvLine, csvHeader } = require('./eventLog');
-const { createZipSet } = require('./zipWriter');
+const { createZipSet, ZIP_MAX_BYTES } = require('./zipWriter');
 const { createTouchAcc } = require('./infoStats');
 const { flatten, writeCardsCsv, eachCard } = require('./exportData');
 const { flatDip, dipCols } = require('./dipLog');
@@ -114,7 +114,7 @@ const MD_COLUMNS_NOTE = [
     '- yollar.csv: her tepe adayının sonraki 15 dk 1m yolu; entry = tepe anı 1dk kapanışı, h/l/c<k> = k. dakikanın en yüksek/en düşük/kapanış değişimi (% , entry\'ye göre), n = kaydedilen dakika (<15 ise eksik). t < cutoff kapsamındaki adaylar; haftalık rapordan sonra diğer kayıtlarla silinir (en fazla 60 gün)',
     '- temaslar.csv: lvTouches = seviyenin önceki ~100 günde (4s mumlar) kaç ayrı kez test edildiği · kartlar.csv: level_touches',
     '- tepeler.csv doğruluk sütunları (sonda): sameBar, cardWhen, contSkipped, rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c (kapanmış mumlu RSI), sep3c/sep5c, cfg* (kayıt anı ayarı; cfgVer = package.json sürümü; dataVer = el ile artırılan kayıt/derece sürümü), wick_/clv_ 5mc/15mc, bar5Pct/bar15Pct, volPeakXc (tepe 1dk hacmi / pompa süresindeki mumların ortalaması; payda gerçek mum sayısı), miss60, futQ60t/spotQ60/spotShare60t, dropC15/lowC15/closeC60 (girişe göre), atr2C15 (en sonda; 1: giriş kapanışından 15 dk içinde 2×ATR(5m)% kadar düştü, 0: düşmedi, boş: lowC15 ya da atr5Pct yok; eski satırlarda boş), incTf/inc5/inc15 (eksik 1m\'li mum), lvZoneHiN/lvZoneLoN, pkLvTouchUp/pkLvTouchDn',
-    '- v3 kurulum puanı (tepeler.csv, atr2C15\'ten sonra, derece bunu kullanmaz; v3B kuralı 25.11.2026\'dan beri ⭐ kurulum kartını tetikler (setupCards); dataVer 2026.11.25-2 ve sonrası, eski satırlarda boş): v3_rsi1m (1dk RSI ≥ 85), v3_bb15 (15dk Bollinger %B > 1), v3_stoch5 (5dk Stoch RSI aşağı kesişim), v3_vol3 (3dk hacim ≥ 3 kat), v3_liq (son 15 dk short likidasyon > 0; backtest\'te boş) — 1/0, alan yoksa boş; v3S = bayrakların toplamı (hepsi boşsa boş); v3B = 1: v3S ≥ 4 ve pumpPct ≥ 5 ve aynı pompada (sembolde adaylar arası < 60 dk) daha önce v3B=1 olmayan ilk aday. Kayıtta cfgSetupVer = 1',
+    '- v3 kurulum puanı (tepeler.csv, atr2C15\'ten sonra, derece bunu kullanmaz; v3B kuralı 25.11.2026\'dan beri ⭐ kurulum kartını tetikler (setupCards); dataVer 2026.11.25-2 ve sonrası, eski satırlarda boş; v3_stoch5 dataVer 2026.11.30-1 öncesinde kesişim yoksa boştu): v3_rsi1m (1dk RSI ≥ 85), v3_bb15 (15dk Bollinger %B > 1), v3_stoch5 (5dk Stoch RSI aşağı kesişim; 1/0, Stoch hesaplanamadıysa boş), v3_vol3 (3dk hacim ≥ 3 kat), v3_liq (son 15 dk short likidasyon > 0; backtest\'te boş) — 1/0, alan yoksa boş; v3S = bayrakların toplamı (hepsi boşsa boş); v3B = 1: v3S ≥ 4 ve pumpPct ≥ 5 ve aynı pompada (sembolde adaylar arası < 60 dk) daha önce v3B=1 olmayan ilk aday. Kayıtta cfgSetupVer = 1',
     '- Derece alanları (tepeler.csv sonda; kartlar.csv kurulum 3 kolonundan önceki 16 kolon): grade = o anki kart derecesi (gradeVer 2: 1 + ayrışma + 1s + 15dk + ATR + MACD 5m + Stoch 5m + 3dk RSI), gradeOld = MACD/Stoch/3dk RSI şartsız eski formül (ayrışma eşiği güncel), g_sep/g_h1/g_r15/g_atr/g_macd/g_stoch/g_rsi3hi/g_runaway (0/1), cfgGradeRsi15m/cfgGradeAtr5Pct/cfgGradeMacd5m/cfgGradeStoch5m/cfgSepPct2/cfgGradeRsi3m (o andaki ayar). Eski satırlarda boş',
     '- Filtre dışı kart (kartlar.csv; mevcut kolonlardan sonra, derece alanlarından önce): snapOk (0/1: kart anında zorunlu filtreler sağlandı mı), snapFails (sağlanmayan şartlar, | ile), filterBypass (1: kart snapOk=0 iken SFP / seri patlaması / hareket yüzünden çıktı), bypassBy (sfp | burst | move | setup). Yalnız kayıt, kural değişmedi; eski satırlarda boş. MD satırındaki "aşağı" = 60 dk kapanış < 0 (tam pencereli kartlar, n parantezde)',
     '- ⭐ v3 B kurulum kartı (kartlar.csv en son 3 kolon, 25.11.2026; eski satırlarda boş): setup (1: kart v3 B kurulumu ile çıktı ya da aynı mumdaki karta ⭐ eklendi, 0: değil), setupS (v3S, 0–5), setupPump (pumpPct %). Kural tepeler.csv v3B ile aynı (aday anında karar); filtre dışı çıkan kurulum kartında bypassBy = setup',
@@ -163,7 +163,7 @@ function zipEntryRaw(files, name) {
  * @returns {Promise<{label, md (tembel: istenince açılır), files:{name, type, buf}[], counts, cutoff, from, dips, stouches, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
 async function buildWeekly(store, opts = {}) {
-  const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? 40e6 });
+  const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? ZIP_MAX_BYTES });
   try {
     const w = await buildWeeklyInner(store, opts, zip);
     w.cleanup = () => zip.cleanup();                   // çağıran finally içinde çağırır (geçici zip dosyaları)
@@ -180,7 +180,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
   // Kartlar: iki geçişli akıtma (1. geçiş yalnız kolon kümesi + özet sayaçları, 2. geçiş CSV satırları); satırlar bellekte tutulmaz
   const cg = { 1: 0, 2: 0, 3: 0, 4: 0 }, og = { 1: 0, 2: 0, 3: 0, 4: 0 };
   let oldN = 0, snapN = 0, bypN = 0, bypFullN = 0, bypDown = 0;
-  const bypBy = { sfp: 0, burst: 0, move: 0 };
+  const bypBy = { sfp: 0, burst: 0, move: 0, setup: 0 };
   await writeCardsCsv(store, h => zip.entry('kartlar.csv', h), { until: cutoff }, {
     partialFirst: true,
     onFirstPass: r => {
@@ -274,7 +274,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
   const pc = (a, n) => (n ? `%${Math.round(a / n * 100)}` : '—');
 
   const grade = g => cg[g], gradeOld = g => og[g];
-  const bypLine = snapN ? `Filtre dışı kart: ${bypN} (SFP ${bypBy.sfp} · patlama ${bypBy.burst} · hareket ${bypBy.move}); 60 dk sonra aşağı ${bypFullN ? '%' + (bypDown / bypFullN * 100).toFixed(0) : '—'} (${bypFullN}); kayıtlı ${snapN} kart` : null;
+  const bypLine = snapN ? `Filtre dışı kart: ${bypN} (SFP ${bypBy.sfp} · patlama ${bypBy.burst} · hareket ${bypBy.move} · kurulum ${bypBy.setup}); 60 dk sonra aşağı ${bypFullN ? '%' + (bypDown / bypFullN * 100).toFixed(0) : '—'} (${bypFullN}); kayıtlı ${snapN} kart` : null;
   const oc = { düştü: counts.drops, devam: acc.oc('devam'), yatay: acc.oc('yatay') };
   const mdTop = [
     `# Haftalık istatistik — ${label}`,
