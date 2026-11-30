@@ -294,6 +294,18 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
   assert.strictEqual(acc.text({ title: 'x' }), want, 'sortByT: rowid sırasıyla eklenen satırlar = t sıralı dizi');
   const acc2 = createDropAcc({ s: cfg.info, E: cfg.events }); for (const r of rows) acc2.add(r);
   assert.strictEqual(acc2.text({ title: 'x' }), dropText(rows, { title: 'x', s: cfg.info, E: cfg.events }), 'sortByT yok: eklenme sırası');
+  // haftalık rapor uçtan uca: rowid sırası ≠ t sırası, eşit sayılı seviye adları → MD'de t'ye göre ilk görülen önce (eski davranış: düşüşler t'ye göre sıralanıp dropText'e verilirdi)
+  {
+    const stT = createCardStore({ file: dir + '/tie.db', logger: { log() {}, error: x => { throw new Error(x); } } });
+    const tnow = Date.UTC(2026, 9, 5, 0, 2), t0 = tnow - 2 * 24 * H;
+    const mkE = (id, t, pkLv) => ({ id, symbol: 'TUSDT', t, price: 1, dropT: t + MIN, dropMin: 1, card: false, cardGrade: null, outcome: 'düştü', feat: { pkLv, fails: 'rsi', hits: 1 }, out: {} });
+    stT.addEvent(mkE('T1', t0 + 20 * MIN, 'Sonradan')); stT.addEvent(mkE('T2', t0 + 10 * MIN, 'Önce'));   // rowid: Sonradan, Önce — t: Önce, Sonradan
+    const wt = await W.buildWeekly(stT, { now: tnow, s: cfg.info, E: cfg.events });
+    const mdT = wt.md; wt.cleanup();
+    const i1 = mdT.indexOf('▫️ Önce — '), i2 = mdT.indexOf('▫️ Sonradan — ');
+    assert(i1 > 0 && i2 > i1, 'eşit sayıda: t sırasında önce görülen önce yazılır (' + i1 + ', ' + i2 + ')');
+    stT.close();
+  }
   ok('createDropAcc(sortByT): satırlar karışık sırayla gelse de metin, t sıralı dizinin dropText\'iyle aynı (eşit sayılı seviye adlarında sıra dahil)');
 }
 
