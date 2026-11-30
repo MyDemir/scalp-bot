@@ -55,7 +55,7 @@ if (require.main === module) {
   process.once('message', m => {
     // test kancası: belleği taşırarak alt süreç çökmesini sınar (heap sınırı)
     if (m && m.job === '__oom') { const a = []; for (;;) a.push(new Array(1e6).fill(Math.random())); }
-    if (m && m.job === '__exit') process.exit(Number(m.code) || 7);
+    if (m && m.job === '__exit') process.exit(Number(m.opts?.code) || 7);
     if (m && m.job === '__hang') { setInterval(() => {}, 1000); return; }
     run(m || {}).then(
       r => reply({ ...r, dir: m.dir, heapLimitMb: Math.round(v8.getHeapStatistics().heap_size_limit / 1048576) }, 0),
