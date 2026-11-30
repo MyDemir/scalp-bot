@@ -468,71 +468,148 @@ function failNames(s) {
   };
 }
 
+/** Büyüyen sayısal tampon (Float64Array): yalnız sonlu sayılar tutulur; median() eski median() ile aynı sonucu verir */
+function numBuf() {
+  let a = new Float64Array(32), n = 0;
+  return {
+    push(v) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return;
+      if (n === a.length) { const b = new Float64Array(n * 2); b.set(a); a = b; }
+      a[n++] = v;
+    },
+    median() { if (!n) return null; const b = a.slice(0, n).sort(); const m = n >> 1; return n % 2 ? b[m] : (b[m - 1] + b[m]) / 2; },
+  };
+}
+
+/** Anahtar sayacı; sıralı satır dizisine eklenmiş gibi "ilk görülme" sırasını verir (eşit sayıda anahtarların sırası bundan gelir) */
+function keyCounter() {
+  const m = new Map();
+  return {
+    add(key, t, idx) {
+      const e = m.get(key);
+      if (!e) m.set(key, { n: 1, t, idx });
+      else { e.n++; if (t < e.t || (t === e.t && idx < e.idx)) { e.t = t; e.idx = idx; } }
+    },
+    /** [[anahtar, adet]] — (t, idx) sırasına göre ilk görülme sırasında */
+    entries() { return [...m.entries()].sort((x, y) => (x[1].t - y[1].t) || (x[1].idx - y[1].idx)).map(([k, e]) => [k, e.n]); },
+  };
+}
+
+const DROP_NUM_FIELDS = ['rsi3', 'rsi5', 'rsi15', 'rsi1h', 'rsi4h', 'sep3', 'sep15', 'vwapSig', 'pumpPct', 'vol15x'];
+const DROP_ALL_FIELDS = ['vwD_sig', 'vwW_sig', 'vwM_sig', 'vw90_sig', 'avwLow_pct'];
+
 /**
- * Telegram metni (HTML) — telefona göre kısa satırlar.
- * @param {object[]} rows  finish() çıktıları (DB'den okunan da aynı biçimde)
+ * Düşüş defteri özeti için artımlı sayaç: satırlar bellekte TUTULMAZ (haftalarca veride dropText'in satır dizisi onlarca MB'dı).
+ * add(olay) → text({title, counts}) = dropText(satırlar, {...}) ile AYNI metin.
+ * @param {{s?:object, E?:object, sortByT?:boolean}} o  sortByT: satırlar t sırasına göre eklenmiş gibi eşitlik sırası (haftalık rapor, rowid sırasıyla gelir)
  */
-function dropText(allRows, { title = '', s = {}, E = DEFAULTS, counts = null } = {}) {
-  const rows = allRows.filter(isDrop);
-  // counts: { düştü, devam, yatay } — satırlar yalnız "düştü" olarak okunduysa (büyük veride) toplamlar buradan
-  const oc = k => (counts ? counts[k] || 0 : allRows.filter(r => (r.outcome || r.feat?.outcome || 'düştü') === k).length);
-  const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : allRows.length;
-  const head = `📉 <b>Düşüş defteri</b>${title ? `\n🗓 ${title}` : ''}
-<i>Pompa tepesi → ${E.peakWindowMin} dk'da ≥ %${E.dropPct} düşüş</i>${total > rows.length ? `\n🔎 Tepe adayı ${total}: düştü ${rows.length} · devam ${oc('devam')} · yatay ${oc('yatay')}` : ''}`;
-  if (!rows.length) return `${head}\n\nKayıt yok.`;
-  const yes = rows.filter(r => r.card), no = rows.filter(r => !r.card);
-  const F = failNames(s);
-  const reasons = new Map();
-  for (const r of no) {
-    const fs = (r.feat?.fails || '').split('|').filter(Boolean);
-    if (!fs.length) reasons.set('none', (reasons.get('none') || 0) + 1);
-    for (const f of fs) reasons.set(f, (reasons.get(f) || 0) + 1);
-  }
-  const reasonLines = [...reasons.entries()].sort((a, b) => b[1] - a[1])
-    .map(([k, n]) => `▫️ ${k === 'none' ? 'Şart vardı, kart çıkmadı*' : (F[k] || k)} — ${pc(n / no.length * 100)} (${n})`);
-  const hitsLine = no.length ? `▫️ ${s.rsiMin ?? 85}+ dilim: 0 → ${pc(rate(no, r => r.feat?.hits === 0))} · 1 → ${pc(rate(no, r => r.feat?.hits === 1))} · 2+ → ${pc(rate(no, r => r.feat?.hits >= 2))}` : null;
-  const md = (a, k) => median(a.map(r => r.feat?.[k]));
-  const cmp = (label, f) => `▫️ ${label}: ${f(yes)} / ${f(no)}`;
-  const parts = [
-    head,
-    [`✅ Kartlı: ${yes.length} (${pc(yes.length / rows.length * 100)})`, `❌ Kartsız: ${no.length} (${pc(no.length / rows.length * 100)})`].join('\n'),
-    no.length ? ['❓ <b>Kartsızlarda eksik şart</b>', ...reasonLines, hitsLine].filter(Boolean).join('\n') : null,
-    no.length ? ['🌡 <b>Kartsızlarda tepe RSI</b> (medyan)', `3dk ${n0(md(no, 'rsi3'))} · 5dk ${n0(md(no, 'rsi5'))} · 15dk ${n0(md(no, 'rsi15'))}`, `1s ${n0(md(no, 'rsi1h'))} · 4s ${n0(md(no, 'rsi4h'))}`].join('\n') : null,
-    ['📊 <b>Kartlı / kartsız</b> (medyan)',
-      cmp('RSI 5dk', a => n0(md(a, 'rsi5'))),
-      cmp('RSI 15dk', a => n0(md(a, 'rsi15'))),
-      cmp('3dk EMA21 üstü', a => pS(md(a, 'sep3'))),
-      cmp('15dk EMA21 üstü', a => pS(md(a, 'sep15'))),
-      cmp('VWAP σ', a => { const v = md(a, 'vwapSig'); return v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`; }),
-      cmp('Pompa (4s dip→tepe)', a => pS(md(a, 'pumpPct'), 0)),
-      cmp('Hacim 15dk (kat)', a => { const v = md(a, 'vol15x'); return v == null ? '—' : v.toFixed(1); }),
-      cmp('MACD 3/5dk sat kes.', a => pc(rate(a, r => r.feat?.macd3 === 'down' || r.feat?.macd5 === 'down'))),
-      cmp('Negatif tepe ≥ 2', a => pc(rate(a, r => Math.max(r.feat?.neg1 || 0, r.feat?.neg3 || 0) >= 2))),
-      cmp('Dirençte', a => pc(rate(a, r => r.feat?.lvZone === 'dip'))),
-    ].join('\n'),
-    topBlock('🎯 <b>Tepe nereden tepki aldı</b>', rows, r => r.feat?.pkLv, 'Seviyeye değmedi'),
-    (() => {
-      const k = rows.filter(r => r.feat?.pkLvTouches != null);
-      if (!k.length) return null;
-      const minT = s.chartMinTouches ?? 4;
-      return ['💪 <b>Tepki seviyesinin gücü</b>',
-        `▫️ ${minT}+ kez test edilmiş — ${pc(rate(k, r => r.feat.pkLvTouches >= minT))} (${k.filter(r => r.feat.pkLvTouches >= minT).length})`,
-        `▫️ 1–${minT - 1} kez — ${pc(rate(k, r => r.feat.pkLvTouches >= 1 && r.feat.pkLvTouches < minT))}`,
-        `▫️ İlk kez — ${pc(rate(k, r => r.feat.pkLvTouches === 0))}`,
-        `▫️ Medyan: ${n0(median(k.map(r => r.feat.pkLvTouches)))} temas`].join('\n');
-    })(),
-    topBlock('🛑 <b>Düşüş nerede durdu</b> (60 dk dibi)', rows, r => r.feat?.trLv, 'Desteğe değmedi'),
-    topBlock('🪜 <b>Dip, EMA21 merdiveninde</b>', rows, r => (r.feat?.trEma === 'yok' ? null : r.feat?.trEma), 'EMA21\'e inmedi'),
-    ['📐 <b>Tepede VWAP</b> (medyan, σ)',
-      `Gün ${sgm(md(rows, 'vwD_sig'))} · Hafta ${sgm(md(rows, 'vwW_sig'))} · Ay ${sgm(md(rows, 'vwM_sig'))}`,
-      `90dk ${sgm(md(rows, 'vw90_sig'))} · pompa dibi VWAP ${pS(md(rows, 'avwLow_pct'))}`].join('\n'),
-    ['📉 <b>Tepeden sonra</b> (medyan)',
-      ...E.windows.map(w => cmp(`${w >= 60 ? `${w / 60} s` : `${w} dk`} en düşük`, a => pS(median(a.map(r => r.out?.[w]?.low))))),
-      cmp('60 dk kapanış', a => pS(median(a.map(r => r.out?.[60]?.close)))),
-      cmp('Düşüşe kadar', a => { const v = median(a.map(r => r.dropMin)); return v == null ? '—' : `${Math.round(v)} dk`; }),
-      cmp('Düşmeden önce en fazla', a => pS(median(a.map(r => r.feat?.upBeforeDrop)), 2)),
-      cmp('−%2\'ye', a => { const v = median(a.map(r => r.feat?.t2)); return v == null ? '—' : `${Math.round(v)} dk`; }),
-    ].join('\n'),
+function createDropAcc({ s = {}, E = DEFAULTS, sortByT = false } = {}) {
+  const minT = s.chartMinTouches ?? 4;
+  const mkGroup = () => ({
+    n: 0, macd: 0, neg: 0, dip: 0,
+    num: Object.fromEntries(DROP_NUM_FIELDS.map(k => [k, numBuf()])),
+    win: Object.fromEntries(E.windows.map(w => [w, numBuf()])), close60: numBuf(), dropMin: numBuf(), upBefore: numBuf(), t2: numBuf(),
+  });
+  const yes = mkGroup(), no = mkGroup();
+  const all = Object.fromEntries(DROP_ALL_FIELDS.map(k => [k, numBuf()]));
+  const reasons = keyCounter(), pkLv = keyCounter(), trLv = keyCounter(), trEma = keyCounter();
+  const strength = { n: 0, ge: 0, mid: 0, first: 0, med: numBuf() };
+  const hits = { h0: 0, h1: 0, h2: 0 }, reasonsNone = { n: 0 };
+  const oc = {};
+  let total = 0, nDrops = 0, idx = 0;
+  return {
+    add(r) {
+      total++;
+      const o = outcomeOf(r);
+      oc[o] = (oc[o] || 0) + 1;
+      if (o !== 'düştü') return;
+      const f = r.feat || {}, t = sortByT && Number.isFinite(r.t) ? r.t : 0, i = idx++;
+      nDrops++;
+      const g = r.card ? yes : no;
+      g.n++;
+      if (f.macd3 === 'down' || f.macd5 === 'down') g.macd++;
+      if (Math.max(f.neg1 || 0, f.neg3 || 0) >= 2) g.neg++;
+      if (f.lvZone === 'dip') g.dip++;
+      for (const k of DROP_NUM_FIELDS) g.num[k].push(f[k]);
+      for (const w of E.windows) g.win[w].push(r.out?.[w]?.low);
+      g.close60.push(r.out?.[60]?.close); g.dropMin.push(r.dropMin); g.upBefore.push(f.upBeforeDrop); g.t2.push(f.t2);
+      if (!r.card) {
+        const fs = (f.fails || '').split('|').filter(Boolean);
+        if (!fs.length) reasons.add('none', t, i);
+        for (const x of fs) reasons.add(x, t, i);
+        if (f.hits === 0) hits.h0++;
+        if (f.hits === 1) hits.h1++;
+        if (f.hits >= 2) hits.h2++;
+      }
+      for (const k of DROP_ALL_FIELDS) all[k].push(f[k]);
+      pkLv.add(f.pkLv || '∅', t, i);
+      trLv.add(f.trLv || '∅', t, i);
+      trEma.add((f.trEma === 'yok' ? null : f.trEma) || '∅', t, i);
+      const pt = f.pkLvTouches;
+      if (pt != null) {
+        strength.n++;
+        if (pt >= minT) strength.ge++;
+        if (pt >= 1 && pt < minT) strength.mid++;
+        if (pt === 0) strength.first++;
+        strength.med.push(pt);
+      }
+    },
+    text({ title = '', counts = null } = {}) {
+      const ocOf = k => (counts ? counts[k] || 0 : oc[k] || 0);
+      const totalN = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : total;
+      const head = `📉 <b>Düşüş defteri</b>${title ? `\n🗓 ${title}` : ''}
+<i>Pompa tepesi → ${E.peakWindowMin} dk'da ≥ %${E.dropPct} düşüş</i>${totalN > nDrops ? `\n🔎 Tepe adayı ${totalN}: düştü ${nDrops} · devam ${ocOf('devam')} · yatay ${ocOf('yatay')}` : ''}`;
+      if (!nDrops) return `${head}\n\nKayıt yok.`;
+      const F = failNames(s);
+      const share = (c, n) => (n ? c / n * 100 : null);
+      const topLines = (title, c, none, max = 6) => {
+        const ent = c.entries(), none_n = (ent.find(([k]) => k === '∅') || [])[1];
+        const lines = ent.filter(([k]) => k !== '∅').sort((a, b) => b[1] - a[1]).slice(0, max)
+          .map(([k, n]) => `▫️ ${k} — ${pc(n / nDrops * 100)} (${n})`);
+        if (none_n) lines.push(`▫️ ${none} — ${pc(none_n / nDrops * 100)} (${none_n})`);
+        return [title, ...lines].join('\n');
+      };
+      const reasonLines = reasons.entries().sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `▫️ ${k === 'none' ? 'Şart vardı, kart çıkmadı*' : (F[k] || k)} — ${pc(n / no.n * 100)} (${n})`);
+      const hitsLine = no.n ? `▫️ ${s.rsiMin ?? 85}+ dilim: 0 → ${pc(share(hits.h0, no.n))} · 1 → ${pc(share(hits.h1, no.n))} · 2+ → ${pc(share(hits.h2, no.n))}` : null;
+      const cmp = (label, f) => `▫️ ${label}: ${f(yes)} / ${f(no)}`;
+      const md = (g, k) => g.num[k].median();
+      const mdAll = k => all[k].median();
+      const parts = [
+        head,
+        [`✅ Kartlı: ${yes.n} (${pc(yes.n / nDrops * 100)})`, `❌ Kartsız: ${no.n} (${pc(no.n / nDrops * 100)})`].join('\n'),
+        no.n ? ['❓ <b>Kartsızlarda eksik şart</b>', ...reasonLines, hitsLine].filter(Boolean).join('\n') : null,
+        no.n ? ['🌡 <b>Kartsızlarda tepe RSI</b> (medyan)', `3dk ${n0(md(no, 'rsi3'))} · 5dk ${n0(md(no, 'rsi5'))} · 15dk ${n0(md(no, 'rsi15'))}`, `1s ${n0(md(no, 'rsi1h'))} · 4s ${n0(md(no, 'rsi4h'))}`].join('\n') : null,
+        ['📊 <b>Kartlı / kartsız</b> (medyan)',
+          cmp('RSI 5dk', g => n0(md(g, 'rsi5'))),
+          cmp('RSI 15dk', g => n0(md(g, 'rsi15'))),
+          cmp('3dk EMA21 üstü', g => pS(md(g, 'sep3'))),
+          cmp('15dk EMA21 üstü', g => pS(md(g, 'sep15'))),
+          cmp('VWAP σ', g => { const v = md(g, 'vwapSig'); return v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`; }),
+          cmp('Pompa (4s dip→tepe)', g => pS(md(g, 'pumpPct'), 0)),
+          cmp('Hacim 15dk (kat)', g => { const v = md(g, 'vol15x'); return v == null ? '—' : v.toFixed(1); }),
+          cmp('MACD 3/5dk sat kes.', g => pc(share(g.macd, g.n))),
+          cmp('Negatif tepe ≥ 2', g => pc(share(g.neg, g.n))),
+          cmp('Dirençte', g => pc(share(g.dip, g.n))),
+        ].join('\n'),
+        topLines('🎯 <b>Tepe nereden tepki aldı</b>', pkLv, 'Seviyeye değmedi'),
+        strength.n ? ['💪 <b>Tepki seviyesinin gücü</b>',
+          `▫️ ${minT}+ kez test edilmiş — ${pc(share(strength.ge, strength.n))} (${strength.ge})`,
+          `▫️ 1–${minT - 1} kez — ${pc(share(strength.mid, strength.n))}`,
+          `▫️ İlk kez — ${pc(share(strength.first, strength.n))}`,
+          `▫️ Medyan: ${n0(strength.med.median())} temas`].join('\n') : null,
+        topLines('🛑 <b>Düşüş nerede durdu</b> (60 dk dibi)', trLv, 'Desteğe değmedi'),
+        topLines('🪜 <b>Dip, EMA21 merdiveninde</b>', trEma, 'EMA21\'e inmedi'),
+        ['📐 <b>Tepede VWAP</b> (medyan, σ)',
+          `Gün ${sgm(mdAll('vwD_sig'))} · Hafta ${sgm(mdAll('vwW_sig'))} · Ay ${sgm(mdAll('vwM_sig'))}`,
+          `90dk ${sgm(mdAll('vw90_sig'))} · pompa dibi VWAP ${pS(mdAll('avwLow_pct'))}`].join('\n'),
+        ['📉 <b>Tepeden sonra</b> (medyan)',
+          ...E.windows.map(w => cmp(`${w >= 60 ? `${w / 60} s` : `${w} dk`} en düşük`, g => pS(g.win[w].median()))),
+          cmp('60 dk kapanış', g => pS(g.close60.median())),
+          cmp('Düşüşe kadar', g => { const v = g.dropMin.median(); return v == null ? '—' : `${Math.round(v)} dk`; }),
+          cmp('Düşmeden önce en fazla', g => pS(g.upBefore.median(), 2)),
+          cmp('−%2\'ye', g => { const v = g.t2.median(); return v == null ? '—' : `${Math.round(v)} dk`; }),
+        ].join('\n'),
     `<blockquote expandable>ℹ️ <b>Nasıl ölçülür</b>
 • Tepe: 1 dk mumun tepesi son ${E.localHighMin} dk'nın en yükseği ve son ${E.pumpLookbackMin / 60} saatin dibinden ≥ %${E.pumpPct} yukarıda; o dakikada tüm göstergelerin fotoğrafı alınır
 • Düşüş: tepeden sonraki ${E.peakWindowMin} dk içinde fiyat tepenin %${E.dropPct} altına indi
@@ -544,8 +621,20 @@ function dropText(allRows, { title = '', s = {}, E = DEFAULTS, counts = null } =
 • Durdu: tepeden sonraki 60 dk'nın dibine %0.3 içindeki en yakın seviye; EMA21 merdiveni: dibin indiği 3/5/15dk EMA21
 • Tepeden sonra: tepe fiyatına göre en düşük / kapanış
 • Yalnız "düştü" sonuçlu tepe adayları (devam / yatay için /teyit) · kazanç/kayıp değildir, "eşlik eden durum"dur</blockquote>`,
-  ].filter(Boolean);
-  return parts.join('\n\n').slice(0, 4096);
+      ].filter(Boolean);
+      return parts.join('\n\n').slice(0, 4096);
+    },
+  };
+}
+
+/**
+ * Telegram metni (HTML) — telefona göre kısa satırlar.
+ * @param {object[]} allRows  finish() çıktıları (DB'den okunan da aynı biçimde)
+ */
+function dropText(allRows, { title = '', s = {}, E = DEFAULTS, counts = null } = {}) {
+  const acc = createDropAcc({ s, E });
+  for (const r of allRows) acc.add(r);
+  return acc.text({ title, counts });
 }
 
 // ── Teyit adayları (/teyit) ───────────────────────────────────────────────────
@@ -715,4 +804,4 @@ function flatDrop(r, windows = DEFAULTS.windows) {
 }
 const dropCols = (windows = DEFAULTS.windows) => Object.keys(flatDrop({ out: {}, feat: {} }, windows));
 
-module.exports = { v3Next, fromEntry, sepClosed, teyitText, teyitRows, createTeyitAcc, slimDrop, DROP_REPORT_FIELDS, csvLine, csvHeader, CANDS, createDropLedger, createPeakLedger, features, peakFeatures, FEATURE_COLS, TROUGH_COLS, OUTCOME_COLS, DEFAULTS, dropText, toCsv, flatDrop, dropCols };
+module.exports = { createDropAcc, v3Next, fromEntry, sepClosed, teyitText, teyitRows, createTeyitAcc, slimDrop, DROP_REPORT_FIELDS, csvLine, csvHeader, CANDS, createDropLedger, createPeakLedger, features, peakFeatures, FEATURE_COLS, TROUGH_COLS, OUTCOME_COLS, DEFAULTS, dropText, toCsv, flatDrop, dropCols };

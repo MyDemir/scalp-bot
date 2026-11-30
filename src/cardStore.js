@@ -321,6 +321,26 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
       }
       return n;
     },
+    /**
+     * Kartları (ve 'move' kayıtlarını) PARÇA PARÇA okur — `since(t)` ile AYNI sıra (t, eşitlikte rowid), ama bir parça kadar bellek.
+     * fn(rowToStat satırı) → (async olabilir); parçalar arasında olay döngüsüne nefes (setImmediate). Yalnız okuma.
+     * @param {{since?:number, until?:number, batch?:number}} o  since ≤ t < until
+     * @returns {Promise<number>} okunan satır
+     */
+    async forEachCard({ since = 0, until = Number.MAX_SAFE_INTEGER, batch = 200 } = {}, fn) {
+      if (!db) return 0;
+      const q = db.prepare('SELECT rowid AS _rid, * FROM cards WHERE t >= ? AND t < ? AND (t > ? OR (t = ? AND rowid > ?)) ORDER BY t, rowid LIMIT ?');
+      let lastT = Number.MIN_SAFE_INTEGER, lastR = 0, n = 0;
+      for (;;) {
+        const rows = safe(() => q.all(since, until, lastT, lastT, lastR, batch), 'sorgu') || [];
+        if (!rows.length) break;
+        lastT = rows[rows.length - 1].t; lastR = rows[rows.length - 1]._rid;
+        for (const r of rows) { const x = fn(rowToStat(r)); if (x && typeof x.then === 'function') await x; n++; }
+        if (rows.length < batch) break;
+        await new Promise(res => setImmediate(res));
+      }
+      return n;
+    },
     /** Yolları PARÇA PARÇA okur. fn({id, symbol, t, entry, n, buf:Float32Array}) → (async olabilir) */
     async forEachPath({ since = 0, until = Number.MAX_SAFE_INTEGER, batch = 500 } = {}, fn) {
       if (!db) return 0;
