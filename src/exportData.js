@@ -60,12 +60,13 @@ const cardColsOf = rows => [...colsOf(rows).filter(k => !SETUP_COLS.includes(k) 
 /**
  * Tek zip: tepeler.csv · kartlar.csv · temaslar.csv · akis.csv (flow verilirse; 40 MB'ı aşarsa veri-…-2.zip …). Tepe adayları parça parça okunur.
  * @param {object} store  cardStore
- * @returns {Promise<{files:{name, buf, type}[], counts:{tepeler, kartlar, temaslar}}>}
+ * @returns {Promise<{files:{name, type, path, buf}[], counts:{tepeler, kartlar, temaslar}, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
 // supports: destekler.csv dahil mi (varsayılan açık; kayıt yoksa dosya açılmaz)
 async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 40e6, base = 'veri', flow = null, flowChunk = 5000, supports = true } = {}) {
   const since = now - days * 86_400_000;
   const zip = createZipSet(base, { maxBytes: maxZipBytes });
+  try {
   const counts = { tepeler: 0, kartlar: 0, temaslar: 0 };
   const cols = dropCols(), te = zip.entry('tepeler.csv', csvHeader(cols));
   if (store.forEachEvent) await store.forEachEvent({ since }, async r => { counts.tepeler++; await te.write(csvLine(flatDrop(r), cols)); });
@@ -120,7 +121,8 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
     await e.end();
     counts.akis = n;
   }
-  return { files: await zip.finish(), counts };
+  return { files: await zip.finish(), counts, cleanup: () => zip.cleanup() };   // çağıran finally içinde cleanup() çağırır
+  } catch (err) { zip.cleanup(); throw err; }
 }
 
 module.exports = { buildExports, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
@@ -136,9 +138,11 @@ if (require.main === module) {
   const flow = require('./spotFlow').createSpotFlow();     // yalnız okunur (tick çağrılmaz)
   if (!store.enabled()) { console.error('Veritabanı açılamadı'); process.exit(1); }
   fs.mkdirSync(dir, { recursive: true });
-  buildExports(store, days, Date.now(), { flow }).then(({ files, counts }) => {
-    for (const f of files) { fs.writeFileSync(require('path').join(dir, f.name), f.buf); console.log(`${f.name} → ${require('path').join(dir, f.name)}`); }
-    console.log(`tepeler ${counts.tepeler} · dipler ${counts.dipler ?? 0} · destekler ${counts.destekler ?? 0} · kartlar ${counts.kartlar} · temaslar ${counts.temaslar} · akış ${counts.akis ?? 0} satır`);
+  buildExports(store, days, Date.now(), { flow }).then(({ files, counts, cleanup }) => {
+    try {
+      for (const f of files) { fs.copyFileSync(f.path, require('path').join(dir, f.name)); console.log(`${f.name} → ${require('path').join(dir, f.name)}`); }
+      console.log(`tepeler ${counts.tepeler} · dipler ${counts.dipler ?? 0} · destekler ${counts.destekler ?? 0} · kartlar ${counts.kartlar} · temaslar ${counts.temaslar} · akış ${counts.akis ?? 0} satır`);
+    } finally { cleanup(); }
     store.close(); flow.close();
   }).catch(err => { console.error(err); process.exit(1); });
 }

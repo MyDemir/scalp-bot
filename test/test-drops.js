@@ -170,7 +170,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   const ex = await buildExports(st, 7);
   assert.deepStrictEqual(ex.counts, { tepeler: 3, kartlar: 0, temaslar: 1 });
   assert.deepStrictEqual(ex.files.map(f => f.name), ['veri.zip']);
-  const Z = require('./unzip')(ex.files[0].buf);
+  const Z = require('./unzip')(ex.files[0].buf); ex.cleanup();
   assert.deepStrictEqual(Object.keys(Z), ['tepeler.csv', 'kartlar.csv', 'temaslar.csv']);
   assert(Z['temaslar.csv'].includes('stop') && Z['temaslar.csv'].includes('3dk EMA21') && Z['tepeler.csv'].trim().split('\n').length === 4);
   // /kacan büyük veri yolu: yalnız "düştü"ler sade biçimde + sayaçlar → aynı metin
@@ -463,7 +463,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
     const st2 = createCardStore({ file: `${dir}/c${firstNew}.db`, logger: { log() {}, error: x => { throw new Error(x); } } });
     for (const c of flatCols(firstNew)) st2.add(c);
     st2.addEvent({ id: 'E1', symbol: 'DROPUSDT', t: now - 3 * 24 * H, price: pk.price, dropT: pk.dropT, dropMin: pk.dropMin, card: false, cardGrade: null, feat: pk.feat, out: pk.out });
-    const w = await W.buildWeekly(st2, { now, s: cfg.info, E: cfg.events }); const Z = unzip(w.files[0].buf);
+    const w = await W.buildWeekly(st2, { now, s: cfg.info, E: cfg.events }); const Z = unzip(w.files[0].buf); w.cleanup();
     cols[firstNew] = { h: hdr(Z), Z, w }; st2.close();
   }
   const hnAll = cols[true].h, ho = cols[false].h;
@@ -499,7 +499,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   assert(md.includes('| MACD 5m zayıf') && md.includes('| Stoch 5m aşağı'), 'MD kurulum grupları');
   assert(md.includes('Derece alanları') && md.includes('doğruluk sütunları'), 'MD sütun açıklaması');
   // /disaaktar aynı sıra
-  const ex = await buildExports(createCardStoreFrom(dir + '/ctrue.db'), 30, now); const ez = unzip(ex.files[0].buf);
+  const ex = await buildExports(createCardStoreFrom(dir + '/ctrue.db'), 30, now); const ez = unzip(ex.files[0].buf); ex.cleanup();
   assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(-GC.length - SC.length, -SC.length), GC, '/disaaktar kartlar.csv derece kolonları sonda (kurulum 3 kolonundan önce)');
   assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(-SC.length), SC, '/disaaktar kurulum kolonları en sonda');
   assert(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').indexOf('time') < ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').indexOf('partial'), '/disaaktar eski sıra: time, partial');

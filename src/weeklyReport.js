@@ -16,7 +16,9 @@
  *              disk geri kazanılır). Gönderim başarısızsa hiçbir şey silinmez, 10 dk sonra tekrar denenir.
  *   Zaman    : son "Pazartesi 03:01 TSİ" geçmiş ve daha önce yapılmamışsa çalışır (bot o saatte kapalıysa açılınca).
  *              İlk kurulumda durum dosyası yoksa ilk rapor bir SONRAKİ Pazartesi'dir (deploy anında veri silinmez).
- *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot }
+ *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot, attemptSlot, attempts }
+ *   Sigorta  : build başlamadan attempts+1 yazılır (çökme/OOM'da sayaç kalır); gönderim+silme sonrası sıfırlanır.
+ *              Aynı slot için attempts >= 3 ise otomatik deneme durur (veri silinmez, Telegram mesajı yok).
  */
 
 const fs = require('fs');
@@ -102,16 +104,24 @@ const TOUCH_COLS = Object.keys(touchRow(rowToTouch({ t: 0 })));
 
 /**
  * @param {object} store  cardStore
- * @returns {Promise<{label, md, files:{name, buf, type}[], counts, cutoff, from}>}
+ * @returns {Promise<{label, md, files:{name, type, buf}[], counts, cutoff, from, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
-async function buildWeekly(store, { now = Date.now(), s = {}, E = {}, cutoff = now - LAG_MS, maxZipBytes = 40e6 } = {}) {
+async function buildWeekly(store, opts = {}) {
+  const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? 40e6 });
+  try {
+    const w = await buildWeeklyInner(store, opts, zip);
+    w.cleanup = () => zip.cleanup();                   // çağıran finally içinde çağırır (geçici zip dosyaları)
+    return w;
+  } catch (err) { zip.cleanup(); throw err; }
+}
+
+async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutoff = now - LAG_MS } = {}, zip) {
   const label = weekLabel(cutoff);
   const cards = store.since(0).filter(r => r.t < cutoff).map(rowToStat).filter(r => r.kind === 'card');
   const counts = { cards: cards.length, touches: 0, drops: 0, peaks: 0 };
   let from = cutoff;
   for (const r of cards) if (r.t < from) from = r.t;
 
-  const zip = createZipSet(`veri-${label}`, { maxBytes: maxZipBytes });
   const cardRows = cards.map(r => cardRow(r, true));
   {
     const cols = cardColsOf(cardRows), e = zip.entry('kartlar.csv', csvHeader(cols));
@@ -275,9 +285,9 @@ async function buildWeekly(store, { now = Date.now(), s = {}, E = {}, cutoff = n
  * Zamanlayıcı. send(files, caption) → Promise<boolean> (hepsi gittiyse true). purge(cutoff) veritabanını temizler.
  * @returns {{tick(now?): Promise<string|null>, state}}
  */
-function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console }) {
+function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3 }) {
   let state = null;
-  let retryAt = 0, running = false;
+  let retryAt = 0, running = false, warned = false;
   const load = (now = Date.now()) => {
     if (state) return state;
     try { state = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -293,21 +303,32 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
     load(now);
     const slot = lastSlot(now);
     if (running || slot <= state.lastSlot || now < retryAt) return null;
+    if (!canRun()) return null;                                          // tohumlama / başka ağır rapor sürüyor: sonra tekrar
+    const prev = state.attemptSlot === slot ? (Number(state.attempts) || 0) : 0;
+    if (prev >= maxAttempts) {
+      if (!warned) { warned = true; logger.error(`[HAFTALIK] ${new Date(slot).toISOString()} raporu ${prev} kez yarıda kaldı, otomatik deneme durdu; veri silinmedi`); }
+      return null;
+    }
+    // Sayaç yalnız SÜREÇ ÖLÜMÜNÜ sayar: gönderim hatası ya da build istisnası (süreç yaşıyor) sayacı geri alır, 10 dk'lık yeniden deneme sürer
+    const rollback = () => { if (prev > 0) state.attempts = prev; else { delete state.attemptSlot; delete state.attempts; } save(); };
     running = true;
+    let w = null;
     try {
-      const w = await buildWeekly(store, { now, s: getSettings(), E });
+      state.attemptSlot = slot; state.attempts = prev + 1; save();         // build ÖNCE yazılır: süreç ölürse (OOM) sayaç kalır
+      w = await buildWeekly(store, { now, s: getSettings(), E });
       const caption = `📦 <b>Haftalık istatistik</b> · ${w.label}\n${w.counts.cards} kart · ${w.counts.drops} düşüş · ${w.counts.touches} seviye teması`;
       const ok = await send(w.files, caption);
-      if (!ok) { retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
+      if (!ok) { rollback(); retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
       purge(w.cutoff);
-      state.lastSlot = slot; save();
+      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; save();
       logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
       return 'sent';
     } catch (err) {
+      rollback();
       retryAt = now + 10 * MIN;
       logger.error(`[HAFTALIK] hata: ${err?.stack || err}`);
       return 'fail';
-    } finally { running = false; }
+    } finally { running = false; try { w?.cleanup?.(); } catch { /* yok */ } }
   }
   return { tick, get state() { return load(); } };
 }

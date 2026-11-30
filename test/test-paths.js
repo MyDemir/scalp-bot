@@ -70,7 +70,7 @@ assert.strictEqual(await st.forEachPath({ since: now - 2 * DAY, until: now - 2 *
 st.addEvent({ id: 'E1', symbol: 'AUSDT', t: now - 3 * DAY - MIN, price: 2, dropT: null, dropMin: null, card: false, cardGrade: null, feat: {}, out: {} });   // kapsam başlangıcı (from)
 // (d) haftalık zip + dışa aktarma
 const w = await W.buildWeekly(st, { now, s: cfg.info, E: cfg.events });
-const Z = unzip(w.files.find(f => f.name.endsWith('.zip')).buf);
+const Z = unzip(w.files.find(f => f.name.endsWith('.zip')).buf); w.cleanup();
 const lines = Z['yollar.csv'].replace(/^﻿/, '').trim().split('\n');
 assert.strictEqual(lines[0], PATH_COLS.join(','));
 assert(lines[0].startsWith('id,symbol,time,entry,n,h1,l1,c1,') && lines[0].endsWith(',h15,l15,c15'));
@@ -79,7 +79,7 @@ const part = lines.find(l => l.startsWith('PART,AUSDT,'));
 assert(part && part.includes(',2,4,0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,') && part.split(',').length === PATH_COLS.length, 'eksik yol: n=4, kalan boş');
 assert(w.md.includes('yollar.csv'), 'MD sütun notu');
 const x = await buildExports(st, 90, now);
-const Zx = unzip(x.files[0].buf);
+const Zx = unzip(x.files[0].buf); x.cleanup();
 assert.strictEqual(Zx['yollar.csv'].trim().split('\n').length, 1 + 9); assert.strictEqual(x.counts.yollar, 9);
 ok('Haftalık zip ve /disaaktar: yollar.csv başlığı + satırlar (eksik dakika boş)');
 

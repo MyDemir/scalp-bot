@@ -31,6 +31,14 @@ st.addEvent({ id: 'E2', symbol: 'BUSDT', t: recent, price: 2, dropT: recent + 5 
 st.addTouch({ id: 'T1', symbol: 'AUSDT', t: old, name: 'Fib 0.786', kind: 'fib', value: 1, hits: 2, rsiOk: true, card: true, emaGap: 1, pb: 2, pbMin: 5, emaMin: 3, brokeMin: null, brokeAfterEma: false, held: false, up: 0.1, dn: -2, c60: -1, stop: '3dk EMA21', stopDepth: 0, falling: false });
 
 const unzip = require('./unzip');
+function st3() {   // her çağrıda küçük, taze bir DB (kart + tepe + temas)
+  const f = dir + '/s3-' + (st3.n = (st3.n || 0) + 1) + '.db';
+  const x = createCardStore({ file: f, logger: { log() {}, error: e => { throw new Error(e); } } });
+  x.add({ id: 'C1', kind: 'card', symbol: 'AUSDT', t: old, seq: 1, price: 1, data: { grade: 3, hits: 2, rsi: { '3m': 91 } } });
+  x.addEvent({ id: 'E1', symbol: 'BUSDT', t: old, price: 2, dropT: old + 5 * MIN, dropMin: 5, card: false, cardGrade: null, feat, out: {} });
+  return x;
+}
+
 (async () => {
 const w = await W.buildWeekly(st, { now, s: cfg.info, E: cfg.events });
 assert.deepStrictEqual(w.counts, { cards: 2, touches: 1, drops: 1, peaks: 1 }, 'son 5 saat kapsam dışı');
@@ -47,7 +55,7 @@ assert(!w.md.includes('Eski derece'), 'gradeOld olmayan eski kartlarda eski dere
   const stO = createCardStore({ file: dir + '/oldcards.db', logger: { log() {}, error: x => { throw new Error(x); } } });
   stO.add({ id: 'O1', kind: 'card', symbol: 'AUSDT', t: old, seq: 1, price: 1, data: { grade: 3, hits: 2, rsi: { '3m': 91, '5m': 92, '15m': 88 } } });
   const wo = await W.buildWeekly(stO, { now, s: cfg.info, E: cfg.events });
-  assert(wo.counts.cards === 1 && !wo.md.includes('Filtre dışı kart:'), 'snapOk alanı olmayan haftada filtre dışı satırı yok'); stO.close();
+  assert(wo.counts.cards === 1 && !wo.md.includes('Filtre dışı kart:'), 'snapOk alanı olmayan haftada filtre dışı satırı yok'); wo.cleanup(); stO.close();
 }
 const dcsv = Z['tepeler.csv'];
 {
@@ -77,7 +85,7 @@ assert(Z['temaslar.csv'].split('\n')[0].trim().split(',').slice(-2).join() === '
   assert(w.md.includes('- Filtre dışı kart (kartlar.csv'), 'Sütunlar açıklaması');
 }
 assert(Z['kartlar.csv'].trim().split('\n').length === 3 && Z['temaslar.csv'].includes('3dk EMA21'));
-fs.writeFileSync(dir + '/' + w.files[0].name, w.files[0].buf);
+fs.writeFileSync(dir + '/' + w.files[0].name, w.files[0].buf); w.cleanup();
 assert(w.files.every(f => !f.name.endsWith('.md')));
 console.log(w.md.split('\n').slice(0, 40).join('\n'));
 ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join(', ')}) — kapsam rapordan 5 saat öncesine kadar (son 5 saat sonraki haftaya); MD'de özet + olay satırları (tepki seviyesi, VWAP σ, dip ve destek, eksik şart)`);
@@ -134,7 +142,7 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
   let trows = 0; for (const f of wb.files) for (const [k, v] of Object.entries(unzip(f.buf))) if (k.startsWith('temaslar')) trows += v.trim().split('\n').length - 1;
   assert.strictEqual(trows, NT, 'tüm temaslar zip parçalarında');
   assert(wb.md.includes(`${NT} temas`), 'MD seviye tepkisi özeti');
-  assert(wb.md.includes(`… ve ${N / 5 - 300} düşüş daha`) && wb.md.length < 400e3, 'MD sınırlı');
+  assert(wb.md.includes(`… ve ${N / 5 - 300} düşüş daha`) && wb.md.length < 400e3, 'MD sınırlı'); wb.cleanup();
   assert(peak < 150e6, 'bellek artışı sınırlı: ' + (peak / 1e6).toFixed(0) + ' MB');
   assert(ticks >= ms / 20 * 0.3, 'olay döngüsü bloklanmadı: ' + ticks + ' tik / ' + ms + ' ms');
   st2.close();
@@ -148,5 +156,98 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
     const zs2 = createZipSet('dolu-devam', { maxBytes: 100e3 }); const e2 = zs2.entry('rapor.md', ''); await e2.write(rnd); await e2.write('son\n'); await e2.end();
     const n2 = (await zs2.finish()).flatMap(f => Object.keys(unzip(f.buf))); assert.deepStrictEqual(n2, ['rapor.md', 'rapor-2.md'], 'dolu devam parçası korunur: ' + n2.join(','));
     ok('zipWriter: sınırda bölünüp devam parçası boş kalan girdi için boş …-2.md eklenmez; dolu devam parçası korunur'); }
+
+// ── 5) Zip diskte: açılır, buf getter, cleanup, bölme ──
+{
+  const { createZipSet } = require(`${REPO}/src/zipWriter`);
+  const os = require('os'), path = require('path');
+  const z = createZipSet('t-zip', { maxBytes: 100e3 });
+  const e = z.entry('a.csv', 'h1,h2\n');
+  for (let i = 0; i < 60000; i++) await e.write(`${i},${Math.random()}\n`);
+  await e.end();
+  const dirOf = z.dir;
+  assert(dirOf.startsWith(os.tmpdir()) && fs.existsSync(dirOf));
+  const fl = await z.finish();
+  assert(fl.length > 1 && fl[0].name === 't-zip-1.zip' && fl.every(f => f.type === 'application/zip' && fs.existsSync(f.path)), 'bölündü ve dosyada: ' + fl.map(f => f.name));
+  let rows = 0; const names = [];
+  for (const f of fl) {
+    assert.strictEqual(fs.statSync(f.path).size, f.buf.length);
+    for (const [k, v] of Object.entries(unzip(f.buf))) { names.push(k); assert(v.startsWith('h1,h2\n'), 'başlık her parçada'); rows += v.trim().split('\n').length - 1; }
+  }
+  assert.strictEqual(rows, 60000); assert(names.includes('a.csv') && names.includes('a-2.csv'));
+  assert.deepStrictEqual(fs.readdirSync(dirOf).filter(x => x.endsWith('.part')), [], 'girdi parçaları zip\'e kopyalanınca silinir');
+  fl.cleanup();
+  assert(!fs.existsSync(dirOf), 'cleanup klasörü siler');
+  // dir verilirse yalnız kendi dosyaları silinir, klasör ve yabancı dosya durur
+  const mine = dir + '/zdir'; fs.mkdirSync(mine); fs.writeFileSync(mine + '/baska.txt', 'x');
+  const z2 = createZipSet('t2', { dir: mine }); const e2 = z2.entry('b.csv', 'h\n'); await e2.write('1\n'); await e2.end();
+  const f2 = await z2.finish(); assert.strictEqual(unzip(f2[0].buf)['b.csv'], 'h\n1\n'); f2.cleanup();
+  assert(fs.existsSync(mine + '/baska.txt') && fs.readdirSync(mine).length === 1);
+  // buildWeekly: cleanup sonrası geçici klasör yok
+  const wc = await W.buildWeekly(st3(), { now, s: cfg.info, E: cfg.events });
+  const zp = wc.files[0].path; assert(fs.existsSync(zp)); wc.cleanup(); assert(!fs.existsSync(zp), 'buildWeekly cleanup');
+  ok('Zip diskte: içerik geçici dosyada, buf getter dosyadan okur, unzip açar, bölme (-2.zip, a-2.csv, başlık tekrar) eskisi gibi, cleanup klasörü siler (dir verilirse yalnız kendi dosyaları)');
+}
+
+// ── 6) Çökme sigortası ve canRun ──
+{
+  const st4 = st3();
+  const slot = Date.UTC(2026, 9, 12, 0, 1), t = slot + 30_000;
+  const mk = (file, extra = {}) => W.createWeeklyJob({ store: st4, file, getSettings: () => cfg.info, E: cfg.events,
+    logger: { log() {}, warn() {}, error: x => errs.push(x) }, send: async () => { sentN++; return true; }, purge: () => {}, ...extra });
+  let sentN = 0; const errs = [];
+  // canRun false → tick çalışmaz, deneme sayacı artmaz
+  const f1 = dir + '/ws1.json'; fs.writeFileSync(f1, JSON.stringify({ lastSlot: slot - 7 * 24 * H }));
+  let can = false; const j1 = mk(f1, { canRun: () => can });
+  assert.strictEqual(await j1.tick(t), null); assert.strictEqual(sentN, 0);
+  assert.strictEqual(JSON.parse(fs.readFileSync(f1, 'utf8')).attempts, undefined, 'canRun false: sayaç yazılmaz');
+  can = true; assert.strictEqual(await j1.tick(t), 'sent'); assert.strictEqual(sentN, 1);
+  const s1 = JSON.parse(fs.readFileSync(f1, 'utf8')); assert(s1.lastSlot === slot && s1.attempts === undefined && s1.attemptSlot === undefined, 'başarıdan sonra sıfırlanır');
+  // eski dosya (alan yok) sorunsuz; çökme: build sırasında sayaç diske yazılmış olmalı
+  const f2 = dir + '/ws2.json'; fs.writeFileSync(f2, JSON.stringify({ lastSlot: slot - 7 * 24 * H }));
+  let seen = null; const j2 = mk(f2, { send: async () => { seen = JSON.parse(fs.readFileSync(f2, 'utf8')); return true; } });
+  await j2.tick(t); assert(seen && seen.attemptSlot === slot && seen.attempts === 1, 'build/gönderim öncesi attempts=1 diskte');
+  // 3 kez yarıda kalmış → otomatik deneme yok, açık log, veri silinmez
+  const f3 = dir + '/ws3.json'; fs.writeFileSync(f3, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 3 }));
+  sentN = 0; errs.length = 0; const j3 = mk(f3);
+  assert.strictEqual(await j3.tick(t), null); assert.strictEqual(await j3.tick(t + 60_000), null);
+  assert.strictEqual(sentN, 0); assert.strictEqual(errs.length, 1, 'tek açık log'); assert(/3 kez yarıda kaldı.*veri silinmedi/.test(errs[0]), errs[0]);
+  // 2 kez → hâlâ dener; farklı slotun sayacı yok sayılır
+  const f4 = dir + '/ws4.json'; fs.writeFileSync(f4, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 2 }));
+  assert.strictEqual(await mk(f4).tick(t), 'sent');
+  const f5 = dir + '/ws5.json'; fs.writeFileSync(f5, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot - 7 * 24 * H, attempts: 9 }));
+  assert.strictEqual(await mk(f5).tick(t), 'sent');
+  // geçici hata (süreç yaşıyor): gönderim false ya da build istisnası sayacı artırmaz → 10 dk'lık yeniden deneme sürer
+  {
+    const f6 = dir + '/ws6.json'; fs.writeFileSync(f6, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 2 }));
+    const j6 = mk(f6, { send: async () => false });
+    assert.strictEqual(await j6.tick(t), 'fail');
+    assert.strictEqual(JSON.parse(fs.readFileSync(f6, 'utf8')).attempts, 2, 'send false: sayaç geri alındı');
+    const f7 = dir + '/ws7.json'; fs.writeFileSync(f7, JSON.stringify({ lastSlot: slot - 7 * 24 * H }));
+    const j7 = mk(f7, { send: async () => false });
+    assert.strictEqual(await j7.tick(t), 'fail'); const s7 = JSON.parse(fs.readFileSync(f7, 'utf8'));
+    assert(s7.attempts === undefined && s7.attemptSlot === undefined, 'send false (ilk deneme): alanlar silindi');
+    assert.strictEqual(await j7.tick(t + 11 * MIN), 'fail'); assert.strictEqual(JSON.parse(fs.readFileSync(f7, 'utf8')).attempts, undefined, 'tekrarlı geçici hata sayacı şişirmez');
+    const f8 = dir + '/ws8.json'; fs.writeFileSync(f8, JSON.stringify({ lastSlot: slot - 7 * 24 * H, attemptSlot: slot, attempts: 1 }));
+    const bad = { since() { throw new Error('db'); }, forEachEvent: async () => {} };
+    const j8 = W.createWeeklyJob({ store: bad, file: f8, getSettings: () => cfg.info, E: cfg.events, logger: { log() {}, warn() {}, error() {} }, send: async () => true, purge: () => {} });
+    assert.strictEqual(await j8.tick(t), 'fail'); assert.strictEqual(JSON.parse(fs.readFileSync(f8, 'utf8')).attempts, 1, 'build istisnası: sayaç geri alındı');
+  }
+  st4.close();
+  ok('Sigorta (yalnız süreç ölümünü sayar; send false ve build istisnası geri alır): canRun=false iken tick çalışmaz (sayaç artmaz); build öncesi attempts diske yazılır; 3 yarıda kalmada otomatik deneme durur (tek açık log, veri silinmez); 2 deneme sürer; eski slotun sayacı yok sayılır; eski state dosyası okunur; başarıda sıfırlanır');
+}
+
+// ── 7) Ağır-iş kilidi: tohumlama / çalışan iş sürerken ikinci iş başlamaz ──
+{
+  const { createHeavyLock, HEAVY_REJECTED } = require(`${REPO}/src/infoTelegram`);
+  let seeding = true; const lk = createHeavyLock({ blocked: () => seeding });
+  assert(lk.busy() && lk.blocked()); assert.strictEqual(await lk.run(async () => 'x'), HEAVY_REJECTED, 'tohumlama sürerken çalışmaz');
+  seeding = false; assert(!lk.busy());
+  let release; const p = lk.run(() => new Promise(r => { release = r; }));
+  assert(lk.busy() && !lk.blocked()); assert.strictEqual(await lk.run(async () => 'y'), HEAVY_REJECTED, 'çalışırken ikinci iş reddedilir');
+  release('ok'); assert.strictEqual(await p, 'ok'); assert(!lk.busy());
+  await lk.run(async () => { throw new Error('x'); }).catch(() => {}); assert(!lk.busy(), 'hata sonrası kilit açılır');
+  ok('Ağır-iş kilidi: tohumlama sürerken ve başka iş çalışırken run() HEAVY_REJECTED döner (komut ⏳ yanıtı verir), bitince/hatada kilit açılır');
+}
   console.log('\n' + R.join('\n'));
 })().catch(e => { console.error(e); process.exit(1); });

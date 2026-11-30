@@ -2,16 +2,22 @@
 
 /**
  * Küçük ZIP yazıcı (ek paket yok, Node zlib) — büyük CSV'leri bellekte metin olarak biriktirmeden sıkıştırır.
+ * Sıkıştırılmış içerik BELLEKTE değil geçici diskte tutulur (512 MB makinede Buffer kopyaları OOM'a yol açmasın).
  *
  *   const z = createZipSet('veri-2026-H42', { maxBytes: 40e6 });
  *   const e = z.entry('tepeler.csv', '﻿id,symbol,…\n');   // başlık her parçada tekrarlanır
- *   await e.write('satır\n'); …; await z.finish()  → [{ name: 'veri-2026-H42.zip', buf }]
+ *   await e.write('satır\n'); …; const files = await z.finish()
+ *     → [{ name: 'veri-2026-H42.zip', type, path, get buf() }]   (buf her erişimde dosyayı okur)
+ *   files.cleanup()   // geçici klasörü siler (z.cleanup() ile aynı) — çağıran finally içinde çağırır
  *
  * Telegram'ın dosya sınırı 50 MB: bir zip `maxBytes`'ı (sıkıştırılmış) aşarsa o anki dosya kapatılır ve
  * kalan satırlar yeni bir zip'e (`…-2.zip`, dosya adı `tepeler-2.csv`) yazılır.
  * Telefonda (Android / iOS Dosyalar) zip doğrudan açılır.
  */
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const zlib = require('zlib');
 
 const CRC_TABLE = (() => {
@@ -35,13 +41,24 @@ function dosTime(d = new Date()) {
   return { time, date };
 }
 
-/** Sıkıştırılmış tek dosya girdisi (bellekte yalnız sıkıştırılmış hali durur) */
-function createEntry(name) {
+/**
+ * Sıkıştırılmış tek dosya girdisi. `file` verilirse deflate çıktısı o geçici dosyaya akar (bellekte durmaz);
+ * verilmezse eski davranış: sıkıştırılmış parçalar bellekte (end() → data Buffer).
+ */
+function createEntry(name, file = null) {
   const z = zlib.createDeflateRaw({ level: 6 });
   const chunks = [];
   let csize = 0, size = 0, crc = 0, pending = '';
-  z.on('data', c => { chunks.push(c); csize += c.length; });
-  const done = new Promise((res, rej) => { z.on('end', res); z.on('error', rej); });
+  let done;
+  if (file) {
+    const ws = fs.createWriteStream(file);
+    z.on('data', c => { csize += c.length; });
+    done = new Promise((res, rej) => { ws.on('finish', res); ws.on('error', rej); z.on('error', rej); });
+    z.pipe(ws);                                                   // ws doluysa pipe z'yi durdurur (backpressure)
+  } else {
+    z.on('data', c => { chunks.push(c); csize += c.length; });
+    done = new Promise((res, rej) => { z.on('end', res); z.on('error', rej); });
+  }
   async function flush() {
     if (!pending) return;
     const b = Buffer.from(pending, 'utf8');
@@ -55,49 +72,88 @@ function createEntry(name) {
     get size() { return size; },
     /** Metin ekler (256 KB'lık dilimlerle sıkıştırıcıya verilir) */
     async write(s) { pending += s; if (pending.length >= 256 * 1024) await flush(); },
-    async end() { await flush(); z.end(); await done; return { name, crc, size, csize, data: Buffer.concat(chunks) }; },
+    async end() {
+      await flush(); z.end(); await done;
+      return file ? { name, crc, size, csize, file } : { name, crc, size, csize, data: Buffer.concat(chunks) };
+    },
   };
 }
 
-/** Girdilerden zip dosyası (Buffer) */
-function zipBuffer(entries, when = new Date()) {
+/** Yerel başlık + merkezi dizin kaydı (girdi başına) */
+function headers(e, off, when) {
   const { time, date } = dosTime(when);
+  const nm = Buffer.from(e.name, 'utf8');
+  const lh = Buffer.alloc(30);
+  lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt16LE(8, 8);
+  lh.writeUInt16LE(time, 10); lh.writeUInt16LE(date, 12); lh.writeUInt32LE(e.crc, 14);
+  lh.writeUInt32LE(e.csize, 18); lh.writeUInt32LE(e.size, 22); lh.writeUInt16LE(nm.length, 26); lh.writeUInt16LE(0, 28);
+  const ch = Buffer.alloc(46);
+  ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(8, 10);
+  ch.writeUInt16LE(time, 12); ch.writeUInt16LE(date, 14); ch.writeUInt32LE(e.crc, 16); ch.writeUInt32LE(e.csize, 20); ch.writeUInt32LE(e.size, 24);
+  ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(off, 42);
+  return { lh, nm, ch };
+}
+function endRecord(n, cdLen, cdOff) {
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(n, 8); end.writeUInt16LE(n, 10);
+  end.writeUInt32LE(cdLen, 12); end.writeUInt32LE(cdOff, 16);
+  return end;
+}
+
+/** Girdilerden zip dosyası (Buffer) — bellekteki (data) girdiler için */
+function zipBuffer(entries, when = new Date()) {
   const parts = [], central = [];
   let off = 0;
   for (const e of entries) {
-    const nm = Buffer.from(e.name, 'utf8');
-    const lh = Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt16LE(8, 8);
-    lh.writeUInt16LE(time, 10); lh.writeUInt16LE(date, 12); lh.writeUInt32LE(e.crc, 14);
-    lh.writeUInt32LE(e.csize, 18); lh.writeUInt32LE(e.size, 22); lh.writeUInt16LE(nm.length, 26); lh.writeUInt16LE(0, 28);
+    const { lh, nm, ch } = headers(e, off, when);
     parts.push(lh, nm, e.data);
-    const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8); ch.writeUInt16LE(8, 10);
-    ch.writeUInt16LE(time, 12); ch.writeUInt16LE(date, 14); ch.writeUInt32LE(e.crc, 16); ch.writeUInt32LE(e.csize, 20); ch.writeUInt32LE(e.size, 24);
-    ch.writeUInt16LE(nm.length, 28); ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32); ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36);
-    ch.writeUInt32LE(0, 38); ch.writeUInt32LE(off, 42);
     central.push(ch, nm);
     off += 30 + nm.length + e.data.length;
   }
   const cd = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(0, 4); end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16); end.writeUInt16LE(0, 20);
-  return Buffer.concat([...parts, cd, end]);
+  return Buffer.concat([...parts, cd, endRecord(entries.length, cd.length, off)]);
+}
+
+/** Girdi dosyalarından zip dosyasını diske yazar (veri 1 MB'lık dilimlerle kopyalanır; hepsi bellekte tutulmaz) */
+function writeZipFile(entries, outFile, when = new Date()) {
+  const fd = fs.openSync(outFile, 'w');
+  try {
+    const central = [], chunk = Buffer.allocUnsafe(1 << 20);
+    let off = 0;
+    for (const e of entries) {
+      const { lh, nm, ch } = headers(e, off, when);
+      fs.writeSync(fd, lh); fs.writeSync(fd, nm);
+      const src = fs.openSync(e.file, 'r');
+      try {
+        let n;
+        while ((n = fs.readSync(src, chunk, 0, chunk.length, null)) > 0) fs.writeSync(fd, chunk, 0, n);
+      } finally { fs.closeSync(src); }
+      central.push(ch, nm);
+      off += 30 + nm.length + e.csize;
+    }
+    const cd = Buffer.concat(central);
+    fs.writeSync(fd, cd); fs.writeSync(fd, endRecord(entries.length, cd.length, off));
+  } finally { fs.closeSync(fd); }
 }
 
 /**
- * Boyut sınırlı zip kümesi. entry(ad, başlık) → { write(satır), rows } ; finish() → [{ name, buf, type }]
+ * Boyut sınırlı zip kümesi. entry(ad, başlık) → { write(satır), rows } ;
+ * finish() → [{ name, type, path, get buf() }] (+ .cleanup()). `dir` verilmezse os.tmpdir() altında mkdtemp.
  */
-function createZipSet(base, { maxBytes = 40e6 } = {}) {
+function createZipSet(base, { maxBytes = 40e6, dir = null } = {}) {
+  const ownDir = !dir;
+  const tmp = dir || fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
+  if (!ownDir) fs.mkdirSync(tmp, { recursive: true });
+  const created = [];                // kendi yarattığımız dosyalar (dir verilmişse yalnız bunlar silinir)
+  let seq = 0;
+  const tmpFile = ext => { const f = path.join(tmp, `${base}-${process.pid}-${++seq}${ext}`); created.push(f); return f; };
   const zips = [[]];                 // her biri tamamlanmış girdiler
   let used = 0;                      // geçerli zip'in sıkıştırılmış boyu (tamamlanmış girdiler)
   const open = [];
   function entry(fileName, header = '') {
     const dot = fileName.lastIndexOf('.');
     const stem = dot > 0 ? fileName.slice(0, dot) : fileName, ext = dot > 0 ? fileName.slice(dot) : '';
-    let part = 1, cur = createEntry(fileName), started = false;
+    let part = 1, cur = createEntry(fileName, tmpFile('.part')), started = false;
     const h = {
       rows: 0,
       async write(line) {
@@ -107,7 +163,7 @@ function createZipSet(base, { maxBytes = 40e6 } = {}) {
         if (used + cur.compressed > maxBytes) {            // sınır: bu parçayı kapat, yeni zip'te devam
           zips[zips.length - 1].push(await cur.end());
           zips.push([]); used = 0; part++;
-          cur = createEntry(`${stem}-${part}${ext}`); started = false;
+          cur = createEntry(`${stem}-${part}${ext}`, tmpFile('.part')); started = false;
         }
       },
       ended: false,
@@ -122,12 +178,24 @@ function createZipSet(base, { maxBytes = 40e6 } = {}) {
     open.push(h);
     return h;
   }
+  function cleanup() {
+    if (ownDir) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* yok */ } }
+    else for (const f of created) { try { fs.unlinkSync(f); } catch { /* yok */ } }
+  }
   async function finish() {
     for (const h of open.splice(0)) await h.end();            // açık kalanlar (bitenler atlanır)
     const list = zips.filter(z => z.length);
-    return list.map((z, i) => ({ name: `${base}${list.length > 1 ? `-${i + 1}` : ''}.zip`, buf: zipBuffer(z), type: 'application/zip' }));
+    const out = list.map((z, i) => {
+      const name = `${base}${list.length > 1 ? `-${i + 1}` : ''}.zip`;
+      const file = tmpFile('.zip');
+      writeZipFile(z, file);
+      for (const e of z) { try { fs.unlinkSync(e.file); } catch { /* yok */ } }   // girdi verisi zip'e kopyalandı
+      return { name, type: 'application/zip', path: file, get buf() { return fs.readFileSync(file); } };
+    });
+    out.cleanup = cleanup;
+    return out;
   }
-  return { entry, finish };
+  return { entry, finish, cleanup, get dir() { return tmp; } };
 }
 
 module.exports = { createZipSet, zipBuffer, createEntry, crc32 };
