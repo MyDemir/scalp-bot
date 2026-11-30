@@ -30,7 +30,7 @@ const { createSetupAcc } = require('./setupTable');
 const { flatDrop, dropCols, teyitText, createTeyitAcc, createDropAcc, DEFAULTS: DROP_DEFAULTS, slimDrop, csvLine, csvHeader } = require('./eventLog');
 const { createZipSet } = require('./zipWriter');
 const { createTouchAcc } = require('./infoStats');
-const { flatten, writeCardsCsv } = require('./exportData');
+const { flatten, writeCardsCsv, eachCard } = require('./exportData');
 const { flatDip, dipCols } = require('./dipLog');
 const { stouchRow, STOUCH_COLS } = require('./supportTouch');
 
@@ -323,7 +323,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
   // MD de zip'in içinde (tek belge), bölüm bölüm yazılır (dev bir string kurulmaz); özet en sonda bilindiği için girdi en son kapanır
   const mz = zip.entry(`haftalik-${label}.md`);
   await mz.write(mdTop.join('\n') + '\n');
-  await store.forEachCard({ until: cutoff }, async r => { if (r.kind === 'card') await mz.write(cardLine(r) + '\n'); });
+  await eachCard(store, { until: cutoff }, async r => { if (r.kind === 'card') await mz.write(cardLine(r) + '\n'); });
   await mz.write(['', ...MD_COLUMNS_NOTE].join('\n') + '\n');
   await mz.end();
   const files = await zip.finish();

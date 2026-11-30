@@ -18,7 +18,7 @@
  * Çıktı zip (tepeler.csv · kartlar.csv · temaslar.csv · akis.csv) — haftalarca veride bile bellek şişmez.
  */
 
-const { rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
+const { rowToStat, rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
 const { flatDrop, dropCols, csvLine, csvHeader } = require('./eventLog');
 const { createZipSet } = require('./zipWriter');
 const { FLOW_EXPORT_COLS } = require('./spotFlow');
@@ -67,6 +67,14 @@ const colsOf = rows => { const a = createColsAcc(); for (const r of rows) a.add(
 /** kartlar.csv başlığı: colsOf + kurulum kolonları en sonda (akis.csv colsOf'u aynen kullanır, kurulum kolonu almaz) */
 const cardColsOf = rows => { const a = createColsAcc(); for (const r of rows) a.add(r); return a.cardCols(); };
 
+/** Kartları sırayla verir: store.forEachCard (parça parça) varsa onu, yoksa (sade test/taklit depo) store.since(t) dizisini kullanır */
+async function eachCard(store, { since = 0, until = Number.MAX_SAFE_INTEGER } = {}, fn) {
+  if (store.forEachCard) return store.forEachCard({ since, until }, fn);
+  let n = 0;
+  for (const row of store.since(since)) { const r = rowToStat(row); if (!(r.t < until)) continue; const x = fn(r); if (x && typeof x.then === 'function') await x; n++; }
+  return n;
+}
+
 /**
  * kartlar.csv'yi iki geçişle akıtır: 1) yalnız kolon kümesi (hafif), 2) satırlar zip girdisine. Satırlar bellekte tutulmaz.
  * @param {object} store  forEachCard'lı cardStore  @param {(başlık)=>object} entryOf  zip girdisi açar  @param {{since?, until?}} range
@@ -75,10 +83,10 @@ const cardColsOf = rows => { const a = createColsAcc(); for (const r of rows) a.
  */
 async function writeCardsCsv(store, entryOf, { since = 0, until = Number.MAX_SAFE_INTEGER } = {}, { partialFirst = false, onFirstPass = null } = {}) {
   const acc = createColsAcc();
-  await store.forEachCard({ since, until }, r => { if (r.kind !== 'card') return; if (onFirstPass) onFirstPass(r); acc.add(cardRow(r, partialFirst)); });
+  await eachCard(store, { since, until }, r => { if (r.kind !== 'card') return; if (onFirstPass) onFirstPass(r); acc.add(cardRow(r, partialFirst)); });
   const cols = acc.cardCols(), e = entryOf(csvHeader(cols));
   let n = 0;
-  await store.forEachCard({ since, until }, async r => { if (r.kind !== 'card') return; n++; await e.write(csvLine(cardRow(r, partialFirst), cols)); });
+  await eachCard(store, { since, until }, async r => { if (r.kind !== 'card') return; n++; await e.write(csvLine(cardRow(r, partialFirst), cols)); });
   await e.end();
   return n;
 }
@@ -145,7 +153,7 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
   } catch (err) { zip.cleanup(); throw err; }
 }
 
-module.exports = { buildExports, writeCardsCsv, createColsAcc, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
+module.exports = { buildExports, writeCardsCsv, eachCard, createColsAcc, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
 
 if (require.main === module) {
   const a = process.argv.slice(2);
