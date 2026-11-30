@@ -25,7 +25,7 @@ const fs = require('fs');
 const { monitorEventLoopDelay } = require('perf_hooks');
 const chart = require('./chart');
 const { createSettings } = require('./infoSettings');
-const { installInfoTelegram } = require('./infoTelegram');
+const { installInfoTelegram, createHeavyLock } = require('./infoTelegram');
 const { createSpotFlow } = require('./spotFlow');
 const { createBigTrades } = require('./bigTrades');
 
@@ -94,6 +94,7 @@ const seedMetrics = { runs: 0, lastLabel: null, lastSymbols: 0, lastFailures: 0,
 const MAX_COVERAGE_REPORT = 50;   // panelde gösterilen sorunlu coin sayısı
 let startedAt = 0;
 let seedingAll = false;
+const heavyLock = createHeavyLock({ blocked: () => seedingAll });   // haftalık rapor, /haftalik, /disaaktar, /kacan, /teyit: aynı anda tek; tohumlama sürerken hiçbiri başlamaz
 
 // lag = alış − mum kapanışı; bunun binSum/binMax kısmı Binance'te (olay zamanı E − kapanış), locSum/locMax kısmı
 // ağ + bizim süreçte (alış − E) geçen süre. Yerel kısım büyükse event loop / CPU yetişemiyor demektir.
@@ -805,7 +806,7 @@ async function main() {
       getFuturesSymbols: () => binance.getTradableSymbols(cfg.autoFilter.excludeBaseAssets, { tradfi: false }), getSettings: () => settings.get() });
   }
   await telegram.start();
-  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, chartFor: (sym, level, levels = []) => {
+  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock, chartFor: (sym, level, levels = []) => {
     const sr = series.get(sym), s0 = settings.get();
     if (!sr || !s0.chart) return null;
     return chartOf(sr, s0, level, levels, 'Anlık');
@@ -830,6 +831,7 @@ async function main() {
     const dataDir = path.dirname(process.env.DB_PATH || path.join(__dirname, '..', 'data', 'signals.db'));
     weekly = createWeeklyJob({
       store, file: path.join(dataDir, 'weekly-state.json'), getSettings: () => settings.get(), E: { ...DROP_DEFAULTS, ...(cfg.events || {}) },
+      canRun: () => !heavyLock.blocked(),            // tohumlama sürerken bekle (kilidi tick'i saran heavyLock.run tutar)
       send: async (files, caption) => {
         const thread = settings.topic('rapor') || settings.topic('sistem') || null;
         for (const [k, f] of files.entries()) {
@@ -839,7 +841,7 @@ async function main() {
       },
       purge: cutoff => store.purgeBefore(cutoff),
     });
-    setInterval(() => { weekly.tick().catch(err => console.error('[HAFTALIK]', err?.message || err)); }, 30_000);
+    setInterval(() => { if (heavyLock.busy()) return; heavyLock.run(() => weekly.tick()).catch(err => console.error('[HAFTALIK]', err?.message || err)); }, 30_000);
   }
 
   seedingAll = true;

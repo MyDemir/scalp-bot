@@ -30,7 +30,27 @@ function normSym(x) {
   return s.endsWith('USDT') ? s : s + 'USDT';
 }
 
-function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null }) {
+const HEAVY_BUSY_TEXT = '⏳ Başka bir rapor hazırlanıyor — birazdan tekrar dene.';
+
+/**
+ * Ağır-iş kilidi (haftalık rapor, /haftalik, /disaaktar, /kacan, /teyit aynı anda tek). `blocked()` dış koşuldur
+ * (ör. başlangıç tohumlaması sürerken ağır rapor başlamaz). run(fn): doluysa null döner, değilse fn() sonucu.
+ * @returns {{busy():boolean, blocked():boolean, run(fn):Promise<any>}}
+ */
+function createHeavyLock({ blocked = () => false } = {}) {
+  let running = false;
+  return {
+    busy: () => running || !!blocked(),
+    blocked: () => !!blocked(),
+    async run(fn) {
+      if (running || blocked()) return null;
+      running = true;
+      try { return await fn(); } finally { running = false; }
+    },
+  };
+}
+
+function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null }) {
   const defs = settings.defs;
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
@@ -222,11 +242,12 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
   }
 
   // Büyük veri okuyan raporlar (/kacan, /teyit, /disaaktar, /haftalik) aynı anda tek tane — bellek ve mum gecikmesi için
-  let heavyBusy = false;
+  // heavyLock (infoBot) haftalık zamanlayıcı ve tohumlamayla paylaşılır; verilmezse yerel kilit
+  const lock = heavyLock || createHeavyLock();
   const heavy = async fn => {
-    if (heavyBusy) return '⏳ Başka bir rapor hazırlanıyor — birazdan tekrar dene.';
-    heavyBusy = true;
-    try { return await fn(); } finally { heavyBusy = false; }
+    if (lock.busy()) return HEAVY_BUSY_TEXT;
+    const r = await lock.run(fn);
+    return r === null ? HEAVY_BUSY_TEXT : r;
   };
   const adminOnly = fn => async (args, msg) => ((await telegram.isAdmin(msg.from?.id)) ? fn(args, msg) : 'Bu komut için grup yöneticisi olmalısın.');
 
@@ -416,7 +437,8 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
       if (!store || !store.enabled()) return 'Kart geçmişi kapalı (veritabanı açılamadı).';
       const days = Math.max(1, Math.min(90, Number(String(args).trim()) || 30));
       const uid = msg.from?.id;
-      const { files, counts } = await buildExports(store, days, Date.now(), { base: `veri-son${days}gun`, flow: typeof flow === 'function' ? flow() : flow });
+      const { files, counts, cleanup } = await buildExports(store, days, Date.now(), { base: `veri-son${days}gun`, flow: typeof flow === 'function' ? flow() : flow });
+      try {
       for (const [k, f] of files.entries()) {
         const ok = await telegram.sendDocumentPrivate(uid, f.name, f.buf, k === 0 ? `📤 son ${days} gün · tepeler ${counts.tepeler} · kartlar ${counts.kartlar} · temaslar ${counts.temaslar} · yollar ${counts.yollar ?? 0} · akış ${counts.akis ?? 0} satır (zip içinde CSV)` : null, f.type);
         if (!ok) {
@@ -424,16 +446,19 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
           return `❌ Özelden gönderemedim. Önce bota özelden bir kez /start yaz${bot ? `: https://t.me/${bot}` : ''} — sonra tekrar /disaaktar.`;
         }
       }
+      } finally { cleanup?.(); }
       return `📤 ${files.length} zip özelden gönderildi (son ${days} gün): tepeler.csv ${counts.tepeler} · kartlar.csv ${counts.kartlar} · temaslar.csv ${counts.temaslar} · yollar.csv ${counts.yollar ?? 0} · akis.csv ${counts.akis ?? 0}`;
     })),
 
     haftalik: adminOnly((args, msg) => heavy(async () => {
       if (!store || !store.enabled()) return 'Kart geçmişi kapalı (veritabanı açılamadı).';
       const w = await buildWeekly(store, { s: settings.get(), E: { ...require('./eventLog').DEFAULTS, ...(cfgAll.events || {}) } });
+      try {
       for (const [k, f] of w.files.entries()) {
         const ok = await telegram.sendDocumentPrivate(msg.from?.id, f.name, f.buf, k === 0 ? `📦 Ön izleme · ${w.label} · ${w.counts.cards} kart · ${w.counts.peaks} tepe adayı (${w.counts.drops} düştü) · ${w.counts.touches} temas (silinmedi)` : null, f.type);
         if (!ok) { const bot = telegram.getBotUsername?.(); return `❌ Özelden gönderemedim. Önce bota özelden bir kez /start yaz${bot ? `: https://t.me/${bot}` : ''}.`; }
       }
+      } finally { w.cleanup?.(); }
       return `📦 Haftalık ön izleme özelden gönderildi (${w.files.length} dosya). Asıl rapor Pazartesi 03:01'de gruba gider, ardından veritabanı temizlenir.`;
     })),
 
@@ -556,4 +581,4 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
   return { menu, onCallback, commands, normSym };
 }
 
-module.exports = { installInfoTelegram, normSym, px };
+module.exports = { installInfoTelegram, createHeavyLock, normSym, px };
