@@ -41,7 +41,7 @@ const pa = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `%${Math.ab
 const ps = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}%${Math.abs(v).toFixed(d)}`);
 const updown = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${pa(v, d)} ${v >= 0 ? 'yukarıda' : 'aşağıda'}`);
 
-const { circles, dirColor, gradeConds } = require('./infoEngine');
+const { circles, gradeConds } = require('./infoEngine');
 
 function levelLine(snap, s) {
   const lv = snap.level;
@@ -95,16 +95,15 @@ function formatCard(card, s, opt = {}) {
     ? `📋 <b>#${esc(sym)} — Anlık durum</b>`
     : T.setup && !T.sfp && !T.burst && !T.move && !(T.tfs && T.tfs.length) && snap.rsiOk !== true
       ? `⭐ <b>#${esc(sym)} — Kurulum</b>`   // tek başına ⭐ kurulum kartı, RSI şartı yok → "— RSI" başlığı yanıltır
-      : `${circles(snap.grade ?? 0, T.sfp || (s.gradeBy ?? 'sart3') !== 'liste' ? 'red' : dirColor(snap.chg))} <b>#${esc(sym)} — RSI</b>`);
+      : `${circles(snap.grade ?? 0, 'red')} <b>#${esc(sym)} — RSI</b>`);
 
   const why = card.seq === '–'
     ? `şart ${snap.ok ? 'sağlanıyor ✅' : `sağlanmıyor (${(snap.fails || []).join(', ') || '—'})`}`
     : T.sfp ? (T.sfp.type === 'wick' ? '⚠️ Sahte kırılım (fitil)' : '⚠️ Sahte kırılım')
       : snap.rsiOk ? `RSI ${s.rsiMin}+`
         : card.inSeries ? 'Seri sürüyor (şart dışı)' : T.setup ? null : `RSI ${s.rsiMin}+`;
-  // sart3'te daireler hep 🔴 (short olgunluğu); "RSI 85+" tetiği, kaçak pompa, 3m/5m RSI ≥ strongRsi ve 15 dk yön yazılmaz (Detay'da)
-  const s3 = (s.gradeBy ?? 'sart3') !== 'liste';
-  const plain = s3 && card.seq !== '–' && !T.sfp && snap.rsiOk;
+  // Daireler hep 🔴 (short olgunluğu); "RSI 85+" tetiği, kaçak pompa, 3m/5m RSI ≥ strongRsi ve 15 dk yön yazılmaz (Detay'da)
+  const plain = card.seq !== '–' && !T.sfp && snap.rsiOk;
   L.push(`🔔: ${[plain ? null : why, card.seq === '–' ? null : `Kart ${card.seq}`, T.setup && card.seq !== '–' ? '⭐ Kurulum' : null, T.afterSetup && card.seq !== '–' ? '⭐ Kurulum sonrası' : null, dip ? '⭐ Dirençte' : null].filter(Boolean).join(' · ')}`);
   // Üstte (🔔 altında) yalnız sahte kırılım / fiyat keşfi; hacimli mum ve ⚡ 1 dk hareket kartın altında (saatten önce)
   const special = card.news.filter(n => /^(⚠️ Sahte kırılım|🚀 Fiyat keşfi)/.test(n));
@@ -129,7 +128,7 @@ function formatCard(card, s, opt = {}) {
   sec(card.seq === 1 || card.seq === '–' ? '🆕 <b>Durum</b>' : '🆕 <b>Son karttan beri</b>',
     card.news.filter(n => !shownNews.has(n)).map(n => `• ${esc(n)}`));
 
-  if ((s.gradeBy ?? 'sart3') !== 'liste' && snap.grade > 0) {
+  if (snap.grade > 0) {
     const gc = gradeConds(snap, s), m = b => (b ? '✅' : '▫️');
     const raw = Math.min(4, 1 + gc.sep + gc.h1 + gc.r15 + gc.atr + gc.macd + gc.stoch + gc.rsi3hi);
     const cap = raw > snap.grade ? (gc.runaway ? 'kaçak pompa' : !snap.level && !T.sfp ? 'direnç yok' : null) : null;

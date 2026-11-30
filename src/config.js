@@ -8,10 +8,8 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
-    // Derece (daire sayısı). gradeBy 'sart3': 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m)
+    // Derece (daire sayısı). 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m)
     //   18–20.10 verisi (769 kart, 60 dk sonra aşağıda): 0 şart %14 · 1 → %28 · 2 → %61 · 3 → %72 (kontrol listesi skoru 3 → %47)
-    // gradeBy 'liste': kontrol listesi skoru — 1–2 → 1 · 3–4 → 2 · 5–6 → 3 · 7+ → 4
-    gradeBy:       'sart3',
     gradeRsi1h:    80,
     gradeRsi15m:   85,
     gradeAtr5Pct:  1.2,      // derece şartı: 5dk ATR (fiyatın %'si) en az; 0 = kapalı
@@ -22,9 +20,6 @@ module.exports = {
     gradeRsi4hMax: 80,
     gradeRunawayMax: 2,     // kaçak pompada en fazla bu kadar daire
     gradeNoLevelMax: 3,     // sart3: %2.5 içinde direnç yoksa (fiyat keşfi) en fazla bu kadar daire
-    grade2Min:     3,
-    grade3Min:     5,
-    grade4Min:     7,
 
     minTFs:        2,
     strongRsi:     95,
@@ -65,7 +60,6 @@ module.exports = {
     sepPct2:       3,       // EMA21 ayrışma eşiği (3m ve 5m, %) — derece şartı; 24.11.2026'da 2 → 3
     sepPct5:       5,
     sepPct10:      10,
-    sepATR:        0.5,      // eski ATR (isteğe bağlı bilgi)
     sepRequired:   false,
 
     confRsi:       80,

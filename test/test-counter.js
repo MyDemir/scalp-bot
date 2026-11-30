@@ -49,9 +49,7 @@ const R = []; const ok = x => R.push('✅ ' + x);
 // ── 3) Derece eşikleri + kart 🔔 satırı + Detay ──
 {
   const s = { ...cfg.info };
-  assert(s.grade2Min === 3 && s.grade3Min === 5 && s.grade4Min === 7);
-  const g = sc => eng.rsiGrade({ hits: 2, check: { score: sc } }, { ...s, gradeBy: 'liste' });
-  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 11].map(g), [1, 1, 1, 2, 2, 3, 3, 4, 4, 4]);
+  assert(!('gradeBy' in s) && !('grade2Min' in s) && !('grade3Min' in s) && !('grade4Min' in s) && !('sepATR' in s), 'silinen ayarlar config.info içinde yok');
   const snap = {
     rsi: { '3m': { v: 78.6 }, '5m': { v: 87.7 }, '15m': { v: 92.2 } }, conf: { h1: 80.1, h4: 65.8 }, rsiOk: true, ok: true, hits: 2, grade: 2, chg: 0.2,
     level: { name: '4h tepe', value: 0.06481, dist: 0.08, zone: 'dip', kind: 'swing' }, levels: [],
@@ -67,12 +65,10 @@ const R = []; const ok = x => R.push('✅ ' + x);
   const hot = toPlain(hotOut.text), hotDet = toPlain(hotOut.details);
   assert(hot.split('\n')[1] === '🔔: Kart 3 · ⭐ Dirençte' && !/🔥|▼|🚀/.test(hot), 'kartta bilgi etiketi yok: ' + hot);
   assert(hotDet.includes('🔥 RSI 95+: 5dk 96.1') && hotDet.includes('▼ Son 15 dk: −%1.3'), 'Detay: ' + hotDet);
-  const old = toPlain(formatCard({ id: 'E-3', symbol: 'EDENUSDT', seq: 2, t: Date.UTC(2026, 8, 29, 12, 12), price: 0.06486, snap, news: [], tags: [], trig: {} }, { ...s, gradeBy: 'liste' }).text);
-  assert(old.startsWith('🟢🟢 #EDENUSDT') && old.split('\n')[1] === '🔔: RSI 85+ · Kart 2 · ⭐ Dirençte', 'liste: renk yön, 🔔 eski: ' + old);
   assert(!txt.includes("Short'a karşı"), 'karşı sinyal kartta görünmemeli');
   assert(det.includes("⚠️ Short'a karşı:") && det.includes('• 4s gizli PU — dip 0.0601 → 0.0612 (yükseldi), RSI 38.2 → 33.1 (düştü)') && det.includes("• Günlük golden cross yakın — SMA50, SMA200'ün %1.4 altında (5 gün önce %2.3)"), det);
   console.log('\n--- kart ---\n' + txt + '\n--- Detay (kontrol bölümü) ---\n' + det.split('\n').filter(l => /Kontrol|✅|▫️|Short|•/.test(l)).join('\n'));
-  ok('Derece (liste puanı): 🔴 0–2 · 🔴🔴 3–4 · 🔴🔴🔴 5–6 · 🔴🔴🔴🔴 7+; sart3\'te daireler hep 🔴, 🔥 RSI 95+ ve 15 dk yön yalnız Detay\'da; "⭐ Dirençte"; karşı sinyaller yalnız Detay\'da');
+  ok('Derece (sart3): daireler hep 🔴, 🔥 RSI 95+ ve 15 dk yön yalnız Detay\'da; "⭐ Dirençte"; karşı sinyaller yalnız Detay\'da');
 }
 
 // ── 4) Sahte kırılım kartı (XRP): tekrar yok, ⭐ tek yerde, daireler 🔴 ──
