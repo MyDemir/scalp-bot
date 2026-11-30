@@ -273,6 +273,11 @@ const results = []; const ok = s => results.push('✅ ' + s);
     tg.command(CHAT, ADMIN, '/ayar flowK 7');
     await waitFor(() => bot.settings.get().flowK === 7, 3000, 'gizli ayar /ayar ile');
     bot.settings.set('flowK', bot.settings.defaults().flowK);
+    { const before = JSON.stringify(bot.settings.get()); bot.settings.set('flowK', 9);
+      const a0 = tg.answers.length; tg.click(CHAT, ADMIN, 'r:vol:ok');
+      await waitFor(() => tg.answers.length > a0, 3000, 'eski bölüm sıfırlama');
+      assert.strictEqual(bot.settings.get().flowK, 9, 'bilinmeyen bölüm ayar sıfırlamamalı');
+      bot.settings.set('flowK', bot.settings.defaults().flowK); assert.strictEqual(JSON.stringify(bot.settings.get()), before); tg.answers.splice(3); }
     ok(`Menü: 5 bölüm, ${nBtn} ayar butonu; /ayar liste ${lst.text.length} karakter, gizli ayar /ayar ile değişti`);
   }
 

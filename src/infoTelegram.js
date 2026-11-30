@@ -82,6 +82,7 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
 
   /** Varsayılana döndürme onayı: id = 'all' ya da bölüm */
   function resetMenu(id) {
+    if (id !== 'all' && !SEC[id]) return menu();   // eski menüden kalan bölüm (vol/mov/snd/flw/etc): hiçbir şey sıfırlanmaz
     const x = id === 'all' ? null : SEC[id];
     const keys = x ? x.keys : Object.keys(settings.defaults());
     const v = settings.get(), def = settings.defaults();
@@ -201,13 +202,14 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
     if (kind === 'm') {
       settings.mute(a, HOUR);
       console.log(`[AYAR] ${a} 1 saat susturuldu (kullanıcı ${uid})`);
-      return { text: `🔕 ${a} 1 saat susturuldu. Açmak için: /ac ${a.replace(/USDT$/, '')}` };
+      return { text: `🔕 ${a} 1 saat susturuldu. Açmak için: /sustur ${a.replace(/USDT$/, '')} 0` };
     }
     if (kind === 'f') {
       const on = settings.toggleFollow(a);
       return { text: on ? `⭐ ${a} takipte — kartları her zaman sesli gelir.` : `☆ ${a} takipten çıkarıldı.` };
     }
     if (kind === 'r') {
+      if (a !== 'all' && !SEC[a]) { await show(cq, menu()); return { text: 'Bu bölüm artık yok; ayarlar menüsü yenilendi, hiçbir ayar sıfırlanmadı.', alert: true }; }
       if (b !== 'ok') { await show(cq, resetMenu(a)); return null; }
       const x = a === 'all' ? null : SEC[a];
       const n = settings.reset(x ? x.keys : null);
