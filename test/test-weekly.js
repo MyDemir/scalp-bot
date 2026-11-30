@@ -81,7 +81,7 @@ assert(Z['temaslar.csv'].split('\n')[0].trim().split(',').slice(-2).join() === '
   const rowOf = sym => L.slice(1).find(l => l.includes(sym));
   assert.strictEqual(pick(rowOf('AUSDT'), 'filterBypass'), '', 'eski kartta boş'); assert.strictEqual(pick(rowOf('AUSDT'), 'bypassBy'), '');
   assert.strictEqual(pick(rowOf('CUSDT'), 'filterBypass'), '1'); assert.strictEqual(pick(rowOf('CUSDT'), 'bypassBy'), 'sfp'); assert.strictEqual(pick(rowOf('CUSDT'), 'snapOk'), '0');
-  assert(w.md.includes('Filtre dışı kart: 1 (SFP 1 · patlama 0 · hareket 0); 60 dk sonra aşağı %100 (1); kayıtlı 1 kart'), 'MD filtre dışı satırı');
+  assert(w.md.includes('Filtre dışı kart: 1 (SFP 1 · patlama 0 · hareket 0 · kurulum 0); 60 dk sonra aşağı %100 (1); kayıtlı 1 kart'), 'MD filtre dışı satırı');
   assert(w.md.includes('- Filtre dışı kart (kartlar.csv'), 'Sütunlar açıklaması');
 }
 assert(Z['kartlar.csv'].trim().split('\n').length === 3 && Z['temaslar.csv'].includes('3dk EMA21'));
@@ -156,6 +156,20 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
     const zs2 = createZipSet('dolu-devam', { maxBytes: 100e3 }); const e2 = zs2.entry('rapor.md', ''); await e2.write(rnd); await e2.write('son\n'); await e2.end();
     const n2 = (await zs2.finish()).flatMap(f => Object.keys(unzip(f.buf))); assert.deepStrictEqual(n2, ['rapor.md', 'rapor-2.md'], 'dolu devam parçası korunur: ' + n2.join(','));
     ok('zipWriter: sınırda bölünüp devam parçası boş kalan girdi için boş …-2.md eklenmez; dolu devam parçası korunur'); }
+
+// ── 4b) Varsayılan zip sınırı: her parça < 30 MB (ölçekli: sıkışmayan veri, küçük maxBytes) ──
+{
+  const Z = require(`${REPO}/src/zipWriter`), crypto = require('crypto');
+  assert(Z.ZIP_MAX_BYTES < Z.ZIP_HARD_LIMIT && Z.ZIP_HARD_LIMIT === 30e6, 'varsayılan sınır 30 MB altında');
+  assert(fs.readFileSync(`${REPO}/src/weeklyReport.js`, 'utf8').includes('?? ZIP_MAX_BYTES') && fs.readFileSync(`${REPO}/src/exportData.js`, 'utf8').includes('maxZipBytes = ZIP_MAX_BYTES'), 'haftalık ve dışa aktarma aynı sabiti kullanır');
+  const MAX = 2e6;                                    // ölçek: 28e6 yerine 2e6; pay (başlık+kuyruk+dilim) sabit, 0,5 MB altı
+  const zs = Z.createZipSet('sinir', { maxBytes: MAX });
+  for (const nm of ['a.csv', 'b.csv']) { const e = zs.entry(nm, 'h\n'); for (let i = 0; i < 40; i++) await e.write(crypto.randomBytes(100000).toString('base64') + '\n'); await e.end(); }
+  const fl = await zs.finish();
+  assert(fl.length >= 3 && fl.every(f => fs.statSync(f.path).size < MAX + 0.5e6), 'parçalar sınır + pay altında: ' + fl.map(f => fs.statSync(f.path).size));
+  fl.cleanup();
+  ok('Zip sınırı: sıkışmayan veride her parça maxBytes + 0,5 MB altı; varsayılan 28 MB (pay 2 MB) → hepsi < 30 MB');
+}
 
 // ── 5) Zip diskte: açılır, buf getter, cleanup, bölme ──
 {

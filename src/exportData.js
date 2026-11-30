@@ -20,7 +20,7 @@
 
 const { rowToStat, rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
 const { flatDrop, dropCols, csvLine, csvHeader } = require('./eventLog');
-const { createZipSet } = require('./zipWriter');
+const { createZipSet, ZIP_MAX_BYTES } = require('./zipWriter');
 const { FLOW_EXPORT_COLS } = require('./spotFlow');
 const { flatDip, dipCols } = require('./dipLog');
 const { stouchRow, STOUCH_COLS } = require('./supportTouch');
@@ -92,12 +92,12 @@ async function writeCardsCsv(store, entryOf, { since = 0, until = Number.MAX_SAF
 }
 
 /**
- * Tek zip: tepeler.csv · kartlar.csv · temaslar.csv · akis.csv (flow verilirse; 40 MB'ı aşarsa veri-…-2.zip …). Tepe adayları parça parça okunur.
+ * Tek zip: tepeler.csv · kartlar.csv · temaslar.csv · akis.csv (flow verilirse; her zip < 30 MB, aşarsa veri-…-2.zip …). Tepe adayları parça parça okunur.
  * @param {object} store  cardStore
  * @returns {Promise<{files:{name, type, path, buf}[], counts:{tepeler, kartlar, temaslar}, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
 // supports: destekler.csv dahil mi (varsayılan açık; kayıt yoksa dosya açılmaz)
-async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 40e6, base = 'veri', flow = null, flowChunk = 5000, supports = true } = {}) {
+async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = ZIP_MAX_BYTES, base = 'veri', flow = null, flowChunk = 5000, supports = true } = {}) {
   const since = now - days * 86_400_000;
   const zip = createZipSet(base, { maxBytes: maxZipBytes });
   try {
