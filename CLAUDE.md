@@ -91,7 +91,7 @@ gösterim + Telegram komutu) her alan ayrı iş sayılır, ortak ARAYÜZ
   Yeni kolon CSV başlığına (`dropCols`, `csvHeader`) ve gerekiyorsa
   README'ye girer; mevcut kolonun adı ya da anlamı değişmez (eski
   haftalık dosyalarla kıyas bozulur). Büyük okuma parça parça yapılır
-  (512 MB; haftalık rapor bunun için parçalı okur). Saklama süresi,
+  (1024 MB makine, 320 MB heap; haftalık rapor bunun için parçalı okur). Saklama süresi,
   silme mantığı ve şema değişikliği onay kapısıdır.
 - Testler: `node test/run.js drops touch weekly spot-flow log-store
   info-unit`.
@@ -119,7 +119,7 @@ info-bt`.
   kopyalar).
 
 ## Çalışma ortamı (canlı)
-- Fly.io, `fra`, tek makine `shared-cpu-2x`, **512 MB** bellek
+- Fly.io, `fra`, tek makine `shared-cpu-2x`, **1024 MB** bellek (30.11.2026 öncesi 512 MB; OOM sonrası artırıldı)
   (`fly.toml`). Kalıcı disk `/data`: `signals.db`, `cards.db`,
   `flow.db`, `info-settings.json`, `logs/`. Deploy sonrası korunur.
 - `main`'e her push `.github/workflows/fly-deploy.yml` ile **otomatik
