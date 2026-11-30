@@ -18,7 +18,7 @@
  * Çıktı zip (tepeler.csv · kartlar.csv · temaslar.csv · akis.csv) — haftalarca veride bile bellek şişmez.
  */
 
-const { rowToStat, rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
+const { rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
 const { flatDrop, dropCols, csvLine, csvHeader } = require('./eventLog');
 const { createZipSet } = require('./zipWriter');
 const { FLOW_EXPORT_COLS } = require('./spotFlow');
@@ -52,10 +52,36 @@ function cardRow(r, partialFirst = false) {
   if (!partialFirst) delete rest.partial;
   return { ...flatten({ ...rest, time: new Date(r.t).toISOString(), partial: r.partial ? 1 : 0 }), ...g };
 }
+/** Kolon birleşimi artımlı: add(satır) · cols() — satırlar bellekte tutulmaz (kartlar.csv'nin iki geçişli akıtması için) */
+function createColsAcc() {
+  const set = new Set();
+  return {
+    add(r) { for (const k of Object.keys(r)) set.add(k); },
+    cols() { const s = new Set(set); for (const k of [...BYPASS_COLS, ...GRADE_COLS]) s.delete(k); return [...s, ...BYPASS_COLS, ...GRADE_COLS]; },
+    /** kartlar.csv başlığı: cols() + kurulum kolonları en sonda */
+    cardCols() { return [...this.cols().filter(k => !SETUP_COLS.includes(k) && !V3_COLS.includes(k)), ...SETUP_COLS, ...V3_COLS]; },
+  };
+}
 /** Kolon birleşimi (ilk görülene göre); derece kolonları birleşimden çıkarılıp başlığın en sonuna sabit sırayla eklenir */
-const colsOf = rows => { const set = new Set(); for (const r of rows) for (const k of Object.keys(r)) set.add(k); for (const k of [...BYPASS_COLS, ...GRADE_COLS]) set.delete(k); return [...set, ...BYPASS_COLS, ...GRADE_COLS]; };
+const colsOf = rows => { const a = createColsAcc(); for (const r of rows) a.add(r); return a.cols(); };
 /** kartlar.csv başlığı: colsOf + kurulum kolonları en sonda (akis.csv colsOf'u aynen kullanır, kurulum kolonu almaz) */
-const cardColsOf = rows => [...colsOf(rows).filter(k => !SETUP_COLS.includes(k) && !V3_COLS.includes(k)), ...SETUP_COLS, ...V3_COLS];
+const cardColsOf = rows => { const a = createColsAcc(); for (const r of rows) a.add(r); return a.cardCols(); };
+
+/**
+ * kartlar.csv'yi iki geçişle akıtır: 1) yalnız kolon kümesi (hafif), 2) satırlar zip girdisine. Satırlar bellekte tutulmaz.
+ * @param {object} store  forEachCard'lı cardStore  @param {(başlık)=>object} entryOf  zip girdisi açar  @param {{since?, until?}} range
+ * @param {{partialFirst?:boolean, onFirstPass?:(stat)=>void}} [o]  onFirstPass: ilk (hafif) geçişte her kart için (rowToStat)
+ * @returns {Promise<number>} yazılan kart sayısı
+ */
+async function writeCardsCsv(store, entryOf, { since = 0, until = Number.MAX_SAFE_INTEGER } = {}, { partialFirst = false, onFirstPass = null } = {}) {
+  const acc = createColsAcc();
+  await store.forEachCard({ since, until }, r => { if (r.kind !== 'card') return; if (onFirstPass) onFirstPass(r); acc.add(cardRow(r, partialFirst)); });
+  const cols = acc.cardCols(), e = entryOf(csvHeader(cols));
+  let n = 0;
+  await store.forEachCard({ since, until }, async r => { if (r.kind !== 'card') return; n++; await e.write(csvLine(cardRow(r, partialFirst), cols)); });
+  await e.end();
+  return n;
+}
 
 /**
  * Tek zip: tepeler.csv · kartlar.csv · temaslar.csv · akis.csv (flow verilirse; 40 MB'ı aşarsa veri-…-2.zip …). Tepe adayları parça parça okunur.
@@ -96,14 +122,8 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
     });
     if (se) await se.end();
   }
-  const cards = store.since(since).map(rowToStat).filter(r => r.kind === 'card').map(cardRow);
-  const writeRows = async (name, rows, key) => {
-    const c = cardColsOf(rows), e = zip.entry(name, csvHeader(c));
-    for (const r of rows) await e.write(csvLine(r, c));
-    await e.end();
-    counts[key] = rows.length;
-  };
-  await writeRows('kartlar.csv', cards, 'kartlar');
+  // Kartlar: iki geçişli akıtma (kolon kümesi, sonra satırlar) — satırlar bellekte tutulmaz
+  counts.kartlar = await writeCardsCsv(store, h => zip.entry('kartlar.csv', h), { since });
   // Temaslar parça parça (haftalarca veride on binlerce satır — düz kopyaları bellekte tutulmaz)
   // pb0 / belowMin en sona (time'dan sonra): mevcut kolonların sırası değişmez
   const touchRow = r => { const { pb0, belowMin, ...q } = r; return flatten({ ...q, time: new Date(r.t).toISOString(), pb0, belowMin }); };
@@ -125,7 +145,7 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
   } catch (err) { zip.cleanup(); throw err; }
 }
 
-module.exports = { buildExports, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
+module.exports = { buildExports, writeCardsCsv, createColsAcc, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
 
 if (require.main === module) {
   const a = process.argv.slice(2);

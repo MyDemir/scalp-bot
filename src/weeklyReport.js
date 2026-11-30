@@ -23,12 +23,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { rowToStat, rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
+const zlib = require('zlib');
+const { rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
 const { createSetupAcc } = require('./setupTable');
-const { flatDrop, dropCols, dropText, teyitText, createTeyitAcc, slimDrop, csvLine, csvHeader } = require('./eventLog');
+const { flatDrop, dropCols, teyitText, createTeyitAcc, createDropAcc, DEFAULTS: DROP_DEFAULTS, slimDrop, csvLine, csvHeader } = require('./eventLog');
 const { createZipSet } = require('./zipWriter');
-const { touchText } = require('./infoStats');
-const { flatten, cardRow, colsOf, cardColsOf } = require('./exportData');
+const { createTouchAcc } = require('./infoStats');
+const { flatten, writeCardsCsv } = require('./exportData');
 const { flatDip, dipCols } = require('./dipLog');
 const { stouchRow, STOUCH_COLS } = require('./supportTouch');
 
@@ -95,16 +96,70 @@ function cardLine(r) {
 
 const MD_DROP_LINES = 300;          // MD'deki düşüş satırı sınırı (tamamı CSV'de)
 
-/** Seviye tepkisi özetinin (infoStats.touchText / touchSum) okuduğu alanlar — temasın geri kalanı yalnız CSV'ye gider */
-const TOUCH_TEXT_FIELDS = ['t', 'name', 'rsiOk', 'card', 'lvTouches', 'pb', 'pbMin', 'emaMin', 'brokeMin', 'brokeAfterEma', 'held', 'stop', 'falling', 'pb5', 'pb15', 'pb30'];
-const slimTouch = r => { const o = {}; for (const k of TOUCH_TEXT_FIELDS) o[k] = r[k]; return o; };
 // pb0 / belowMin en sona (time'dan sonra): mevcut kolonların sırası değişmez
 const touchRow = r => { const { pb0, belowMin, ...q } = r; return flatten({ ...q, time: new Date(r.t).toISOString(), pb0, belowMin }); };
 const TOUCH_COLS = Object.keys(touchRow(rowToTouch({ t: 0 })));
 
+/** MD'nin sonundaki "Sütunlar (CSV)" notu (metin değişmez) */
+const MD_COLUMNS_NOTE = [
+    '## Sütunlar (CSV)',
+    '- tepeler.csv: her satır bir pompa tepe adayı; outcome = düştü / devam / yatay (CSV\'de süzerek düşüşleri ayır); tepe high\'ından ölçülür, ilk eşik; contPct 0 olduğundan \'devam\' = sonraki mumda herhangi bir yeni high, tepenin ayakta kaldığı anlamına gelmez',
+    '- Ek: cvd*, wick_/clv_/body_<tf> (mum yapısı), greens_*, volTrend15, volPeakX, neg5/neg15/neg1h, bbB_/bbW_<tf> (Bollinger), spd15/accel/pumpAtr (hız), breadth80/pumping/btc5/btc15/btcRsi15 (piyasa), hourTR/dow/session/minToFunding (zaman), ageDays/athDist/fromLow30, dayChg/dayPos, trend_/ema200_<1h|4h>, ichiPos/ichiDist, samples24h/drops24h/cards24h/lastOutcome/minsSinceDrop (coin geçmişi)',
+    '- Binance: basisPct (mark−endeks), liqShort*/liqLong* (likidasyon USDT, liqShortPct15 = 15 dk hacmine oran), oiChg15/oiChg60/oiUsd (açık pozisyon), lsTopAcc/lsTopPos/lsGlobal/takerLS (long/short), obBid1/obBid2 (emir defteri alış payı), spotPrem/spotShare60 (spot)',
+    '- Sonuç: outcome, upBeforeDrop (düşmeden önce en fazla yükseliş %), t1/t2/t3 (−%1/−%2/−%3\'e dk), c5Red/c5Engulf/c5BelowPrev/c5ClosePct/c5Next60Low (ilk tam 5dk teyit mumu)',
+    '- rsi_<tf> · ema21_<tf> (EMA21\'e uzaklık %) · macd_<tf> (down/up/zayıf/güçlü) · hist_<tf> (% fiyat) · stk_/std_<tf> (Stoch RSI) · atr_<tf> (%) · volx_<tf> (son mum hacmi / önceki 20 ortalama) · buy_<tf> (taker alış %) — tf: 1m 3m 5m 15m 1h 4h',
+    '- VWAP: vwD/vwW/vwM_pct ve _sig (günlük/haftalık/aylık; % ve σ), vw90_pct/_sig (kayan 90 dk), vw24h_pct, vw7d_pct, avwLow_pct (pompa dibinden sabitlenmiş)',
+    '- Tepe: pkLv / pkLvKind / pkLvDist / pkLvTouches (tepki seviyesi ve önceki ~100 günde kaç kez test edildiği), pkNear (%0.5 içindeki tüm seviyeler) · Dip: trPct, trMin, trLv, trLvDist, trLvTouches, trNear, trEma (3/5/15dk EMA21 merdiveni), trFalling',
+    '- yollar.csv: her tepe adayının sonraki 15 dk 1m yolu; entry = tepe anı 1dk kapanışı, h/l/c<k> = k. dakikanın en yüksek/en düşük/kapanış değişimi (% , entry\'ye göre), n = kaydedilen dakika (<15 ise eksik). t < cutoff kapsamındaki adaylar; haftalık rapordan sonra diğer kayıtlarla silinir (en fazla 60 gün)',
+    '- temaslar.csv: lvTouches = seviyenin önceki ~100 günde (4s mumlar) kaç ayrı kez test edildiği · kartlar.csv: level_touches',
+    '- tepeler.csv doğruluk sütunları (sonda): sameBar, cardWhen, contSkipped, rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c (kapanmış mumlu RSI), sep3c/sep5c, cfg* (kayıt anı ayarı; cfgVer = package.json sürümü; dataVer = el ile artırılan kayıt/derece sürümü), wick_/clv_ 5mc/15mc, bar5Pct/bar15Pct, volPeakXc (tepe 1dk hacmi / pompa süresindeki mumların ortalaması; payda gerçek mum sayısı), miss60, futQ60t/spotQ60/spotShare60t, dropC15/lowC15/closeC60 (girişe göre), atr2C15 (en sonda; 1: giriş kapanışından 15 dk içinde 2×ATR(5m)% kadar düştü, 0: düşmedi, boş: lowC15 ya da atr5Pct yok; eski satırlarda boş), incTf/inc5/inc15 (eksik 1m\'li mum), lvZoneHiN/lvZoneLoN, pkLvTouchUp/pkLvTouchDn',
+    '- v3 kurulum puanı (tepeler.csv, atr2C15\'ten sonra, derece bunu kullanmaz; v3B kuralı 25.11.2026\'dan beri ⭐ kurulum kartını tetikler (setupCards); dataVer 2026.11.25-2 ve sonrası, eski satırlarda boş): v3_rsi1m (1dk RSI ≥ 85), v3_bb15 (15dk Bollinger %B > 1), v3_stoch5 (5dk Stoch RSI aşağı kesişim), v3_vol3 (3dk hacim ≥ 3 kat), v3_liq (son 15 dk short likidasyon > 0; backtest\'te boş) — 1/0, alan yoksa boş; v3S = bayrakların toplamı (hepsi boşsa boş); v3B = 1: v3S ≥ 4 ve pumpPct ≥ 5 ve aynı pompada (sembolde adaylar arası < 60 dk) daha önce v3B=1 olmayan ilk aday. Kayıtta cfgSetupVer = 1',
+    '- Derece alanları (tepeler.csv sonda; kartlar.csv kurulum 3 kolonundan önceki 16 kolon): grade = o anki kart derecesi (gradeVer 2: 1 + ayrışma + 1s + 15dk + ATR + MACD 5m + Stoch 5m + 3dk RSI), gradeOld = MACD/Stoch/3dk RSI şartsız eski formül (ayrışma eşiği güncel), g_sep/g_h1/g_r15/g_atr/g_macd/g_stoch/g_rsi3hi/g_runaway (0/1), cfgGradeRsi15m/cfgGradeAtr5Pct/cfgGradeMacd5m/cfgGradeStoch5m/cfgSepPct2/cfgGradeRsi3m (o andaki ayar). Eski satırlarda boş',
+    '- Filtre dışı kart (kartlar.csv; mevcut kolonlardan sonra, derece alanlarından önce): snapOk (0/1: kart anında zorunlu filtreler sağlandı mı), snapFails (sağlanmayan şartlar, | ile), filterBypass (1: kart snapOk=0 iken SFP / seri patlaması / hareket yüzünden çıktı), bypassBy (sfp | burst | move | setup). Yalnız kayıt, kural değişmedi; eski satırlarda boş. MD satırındaki "aşağı" = 60 dk kapanış < 0 (tam pencereli kartlar, n parantezde)',
+    '- ⭐ v3 B kurulum kartı (kartlar.csv en son 3 kolon, 25.11.2026; eski satırlarda boş): setup (1: kart v3 B kurulumu ile çıktı ya da aynı mumdaki karta ⭐ eklendi, 0: değil), setupS (v3S, 0–5), setupPump (pumpPct %). Kural tepeler.csv v3B ile aynı (aday anında karar); filtre dışı çıkan kurulum kartında bypassBy = setup',
+    '- v3S (kartlar.csv en son kolon, 25.11.2026; eski satırlarda boş): her kartta kart anındaki v3 puanı (0–5; 1dk RSI ≥85, 15dk BB %B>1, 5dk Stoch aşağı, 3dk hacim ≥3 kat, short likidasyon; tepeler.csv v3S ile aynı hesap). Yalnız bilgi: derece ve kontrol listesi puanına girmez; setupS yalnız kurulum kartında dolu, v3S her kartta. Alan yoksa (ör. backtest\'te likidasyon) mevcut bayraklarla toplanır',
+    '- temaslar.csv: pb0, belowMin (sonda)',
+    '- Fiyat yapısı (dipler.csv ve destekler.csv sonunda, yalnız kapanmış mum): ms_<5m|15m|1h> (son iki pivot: HH-HL / LH-LL / karışık; pivot ±3 mum), bos_/bosMin_/choch_<tf> (son yapı kırılımı up/down, kaç dk önce, 1 = öncekinin tersi), dblBot_/dblTop_/hl_<15m|5m> (ikili dip/tepe fark ≤ %0.5 ve arada ≥ %1; son pivot dip yüksek), fvgBullDist_/fvgBullSize_/fvgBullAge_/inFvgBull_/fvgBearDist_<5m|15m|1h> (doldurulmamış FVG; altta boğa / üstte ayı, %), e2150_/e2150X_/e2150Gap_<1m|3m> (EMA21>EMA50, işaretli kesişim yaşı, fark %), tk_/tkX_/tkGap_/tkCloud_<5m|15m|1h> (Tenkan>Kijun, işaretli kesişim yaşı, fark %, buluta göre üst/içinde/alt)',
+    '- tepeler.csv en son 3 kolon (v3B\'den sonra; 25.11.2026, eski satırlarda boş): breadth20 (evrende 15dk RSI ≤ 20 coin %), dumping (60 dk\'da ≥ %3 düşen coin sayısı), q24h (son 24 kapanmış 1s mumun USDT hacmi); backtest\'te breadth20/dumping boş',
+    '- dipler.csv: her satır bir düşüş dip adayı (tepeler.csv\'nin aynası). Baş: id, symbol, time, dip (adayın 1m low\'u), outcome (döndü = 15 dk içinde önce dibin %1.5 üstü · devam = önce dibin altı · yatay = ikisi de değil; aynı mumda ikisi: kapanış > açılış ise döndü, sameBar=1), bounceMin, card, cardGrade · low/high/close 5–240 (dibe göre %) · ardından tepeler.csv ile aynı adlı ve aynı anlamlı gösterge kolonları (rsi_<tf>, vwD_sig, cvdNet15, cvdDiv (ayı ayrışması, anlamı değişmedi), funding, liqLong15, btc1h …)',
+    '- dipler.csv dipe özel: dumpPct/dumpMin (4s tepeden düşüş % ve dk), dpLv/dpLvKind/dpLvDist/dpLvTouches/dpNear/dpLvTouchUp/dpLvTouchDn (dibin %0.3 içindeki en yakın seviye), rbPct/rbMin/rbLv… (dipten sonraki 60 dk\'nın tepesi ve oradaki en yakın direnç), downBeforeBounce (dönmeden önce dibin en fazla ne kadar altı, %, ≤ 0), u1/u2/u3 (dipten +%1/+%2/+%3\'e dk), c5Green/c5Engulf (boğa yutan)/c5AbovePrev/c5ClosePct/c5Next60High (ilk tam 5dk mum), highC15/lowC60/closeC60/closeC240/bounceC15 (giriş = aday 1m kapanışı), avwHigh_pct (düşüşün 4s tepesinden sabitlenmiş VWAP; avwLow_pct dipte boş), cvdDivBull (boğa CVD ayrışması), bounces24h/minsSinceBounce (drops24h/minsSinceDrop dipte boş), pumpAtr = dumpPct / 1s ATR %, volPeakX/volPeakXc = dip 1dk hacmi / düşüş süresi ortalaması, cfgDumpPct/cfgBouncePct/cfgBounceWindowMin/cfgSampleGapMin, dipVer, breadth20/dumping/q24h',
+    '- destekler.csv: her satır bir desteğe ÜSTTEN temas (önceki 1m kapanış seviyenin %0.3 üstünde, mumun dibi %0.3 yakınında ya da altında; aynı seviye 60 dk\'da bir). name (Fib oranı adı içinde), kind, value, lvTouches · card/dip (±5 dk kart / dip adayı) · rsi3/rsi5/rsi15, emaGap (3dk EMA21\'e %), funding, btc1h · wick0 (temas mumu dibinden kapanışa %), aboveMin (seviyenin altına indikten sonra 1m kapanışın üstüne döndüğü ilk dk), brokeMin (5dk kapanış seviyenin %0.3 altında), held (60. dk kapanış üstte), rally/rallyMin (o ana kadarki dipten en yüksek tepki %) · up/dn/c <5,15,30> ve up/dn/c60 (seviyeye göre %) · temas anı göstergeleri (rsi_<tf>, VWAP, likidasyon, bbB_*, cvdNet15/60, breadth*, q24h …)',
+    '- Kart şartı: rsiOk, hits, ok, fails (rsi|seviye…), score, checkOk · sonrası: low/high/close 5, 15, 30, 60, 240 (tepeye göre %)',
+];
+
+const tick = () => new Promise(res => setImmediate(res));
+const bump = (o, v) => { if (v === 1 || v === 2 || v === 3 || v === 4) o[v]++; };
+
+/** Zip dosyalarından tek girdinin SIKIŞTIRILMIŞ baytları (yalnız o girdi diskten okunur; tüm zip belleğe alınmaz) → Buffer | null */
+function zipEntryRaw(files, name) {
+  for (const f of files) {
+    const fd = fs.openSync(f.path, 'r');
+    try {
+      const size = fs.fstatSync(fd).size, tailLen = Math.min(size, 65557), tail = Buffer.alloc(tailLen);
+      fs.readSync(fd, tail, 0, tailLen, size - tailLen);
+      let e = tailLen - 22;
+      while (e >= 0 && tail.readUInt32LE(e) !== 0x06054b50) e--;
+      if (e < 0) continue;
+      const n = tail.readUInt16LE(e + 10), cdLen = tail.readUInt32LE(e + 12), cdOff = tail.readUInt32LE(e + 16);
+      const cd = Buffer.alloc(cdLen); fs.readSync(fd, cd, 0, cdLen, cdOff);
+      let p = 0;
+      for (let i = 0; i < n; i++) {
+        const csize = cd.readUInt32LE(p + 20), nl = cd.readUInt16LE(p + 28), xl = cd.readUInt16LE(p + 30), cl = cd.readUInt16LE(p + 32), off = cd.readUInt32LE(p + 42);
+        if (cd.slice(p + 46, p + 46 + nl).toString('utf8') === name) {
+          const lh = Buffer.alloc(30); fs.readSync(fd, lh, 0, 30, off);
+          const data = Buffer.alloc(csize); fs.readSync(fd, data, 0, csize, off + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28));
+          return data;
+        }
+        p += 46 + nl + xl + cl;
+      }
+    } finally { fs.closeSync(fd); }
+  }
+  return null;
+}
+
 /**
  * @param {object} store  cardStore
- * @returns {Promise<{label, md, files:{name, type, buf}[], counts, cutoff, from, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
+ * @returns {Promise<{label, md (tembel: istenince açılır), files:{name, type, buf}[], counts, cutoff, from, dips, stouches, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
 async function buildWeekly(store, opts = {}) {
   const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? 40e6 });
@@ -117,36 +172,51 @@ async function buildWeekly(store, opts = {}) {
 
 async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutoff = now - LAG_MS } = {}, zip) {
   const label = weekLabel(cutoff);
-  const cards = store.since(0).filter(r => r.t < cutoff).map(rowToStat).filter(r => r.kind === 'card');
-  const counts = { cards: cards.length, touches: 0, drops: 0, peaks: 0 };
+  const counts = { cards: 0, touches: 0, drops: 0, peaks: 0 };
   let from = cutoff;
-  for (const r of cards) if (r.t < from) from = r.t;
+  const E2 = { ...DROP_DEFAULTS, ...E };
 
-  const cardRows = cards.map(r => cardRow(r, true));
-  {
-    const cols = cardColsOf(cardRows), e = zip.entry('kartlar.csv', csvHeader(cols));
-    for (const r of cardRows) await e.write(csvLine(r, cols));
-    await e.end();
-  }
+  // Kartlar: iki geçişli akıtma (1. geçiş yalnız kolon kümesi + özet sayaçları, 2. geçiş CSV satırları); satırlar bellekte tutulmaz
+  const cg = { 1: 0, 2: 0, 3: 0, 4: 0 }, og = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  let oldN = 0, snapN = 0, bypN = 0, bypFullN = 0, bypDown = 0;
+  const bypBy = { sfp: 0, burst: 0, move: 0 };
+  await writeCardsCsv(store, h => zip.entry('kartlar.csv', h), { until: cutoff }, {
+    partialFirst: true,
+    onFirstPass: r => {
+      counts.cards++;
+      if (r.t < from) from = r.t;
+      bump(cg, r.grade);
+      if (r.gradeOld != null) { oldN++; bump(og, r.gradeOld); }
+      if (r.snapOk != null) {                                  // alanı olmayan eski kartlar sayılmaz
+        snapN++;
+        if (r.filterBypass === 1) {
+          bypN++;
+          if (Object.prototype.hasOwnProperty.call(bypBy, r.bypassBy)) bypBy[r.bypassBy]++;
+          if (r.fwd?.[60]?.close != null && r.fwd[60].full !== false) { bypFullN++; if (r.fwd[60].close < 0) bypDown++; }
+        }
+      }
+    },
+  });
 
-  // Seviye temasları: parça parça oku → CSV satırı zip'e; özet için yalnız gereken alanlar tutulur
-  const touches = [];
+  // Seviye temasları: parça parça oku → CSV satırı zip'e; özet artımlı sayaçla (satırlar tutulmaz)
+  const touchAcc = createTouchAcc({ s });
   const tz = zip.entry('temaslar.csv', csvHeader(TOUCH_COLS));
   const onTouch = async r => {
     counts.touches++;
     if (r.t < from) from = r.t;
-    touches.push(slimTouch(r));
+    touchAcc.add(r);
     await tz.write(csvLine(touchRow(r), TOUCH_COLS));
   };
   if (store.forEachTouch) await store.forEachTouch({ until: cutoff }, onTouch);
   else if (store.touchesSince) for (const r of store.touchesSince(0)) if (r.t < cutoff) await onTouch(r);
   await tz.end();
 
-  // Tepe adayları: parça parça oku → CSV satırı zip'e, teyit sayaçları, "düştü"ler sade biçimde (rapor alanları)
+  // Tepe adayları: parça parça oku → CSV satırı zip'e, teyit / kurulum / düşüş sayaçları; MD'ye yalnız ilk MD_DROP_LINES düşüş (t sırasıyla)
   const acc = createTeyitAcc();
   if (E.dropPct) acc.setDropPct(E.dropPct);
   const setup = createSetupAcc({ s });
-  const drops = [];
+  const dropAcc = createDropAcc({ s, E: E2, sortByT: true });
+  const top = [];                                     // t'ye göre ilk MD_DROP_LINES düşüş (eşit t'de gelme sırası), sade biçimde
   const dcols = dropCols(), te = zip.entry('tepeler.csv', csvHeader(dcols));
   if (store.forEachEvent) {
     await store.forEachEvent({ until: cutoff }, async r => {
@@ -154,7 +224,16 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
       if (r.t < from) from = r.t;
       acc.add(r);
       setup.add(r);
-      if ((r.outcome || 'düştü') === 'düştü') { counts.drops++; drops.push(slimDrop(r)); }
+      if ((r.outcome || 'düştü') === 'düştü') {
+        counts.drops++;
+        dropAcc.add(r);
+        if (top.length < MD_DROP_LINES || r.t < top[top.length - 1].t) {
+          let lo = 0, hi = top.length;                // üst sınır: t'si <= r.t olanların arkasına (eşit t'de gelme sırası korunur)
+          while (lo < hi) { const m = (lo + hi) >> 1; if (top[m].t <= r.t) lo = m + 1; else hi = m; }
+          top.splice(lo, 0, slimDrop(r));
+          if (top.length > MD_DROP_LINES) top.pop();
+        }
+      }
       await te.write(csvLine(flatDrop(r), dcols));
     });
   }
@@ -190,20 +269,13 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
     });
     if (se) await se.end();
   }
-  drops.sort((a, b) => a.t - b.t);
+  await tick();
   const pc = (a, n) => (n ? `%${Math.round(a / n * 100)}` : '—');
 
-  const grade = g => cards.filter(c => c.grade === g).length;
-  const gradeOld = g => cards.filter(c => c.gradeOld === g).length;
-  const oldN = cards.filter(c => c.gradeOld != null).length;
-  const snapCards = cards.filter(c => c.snapOk != null);   // alanı olmayan eski kartlar sayılmaz
-  const byp = snapCards.filter(c => c.filterBypass === 1);
-  const bypBy = k => byp.filter(c => c.bypassBy === k).length;
-  const bypFull = byp.filter(c => c.fwd?.[60]?.close != null && c.fwd[60].full !== false);
-  const bypDown = bypFull.filter(c => c.fwd[60].close < 0).length;
-  const bypLine = snapCards.length ? `Filtre dışı kart: ${byp.length} (SFP ${bypBy('sfp')} · patlama ${bypBy('burst')} · hareket ${bypBy('move')}); 60 dk sonra aşağı ${bypFull.length ? '%' + (bypDown / bypFull.length * 100).toFixed(0) : '—'} (${bypFull.length}); kayıtlı ${snapCards.length} kart` : null;
+  const grade = g => cg[g], gradeOld = g => og[g];
+  const bypLine = snapN ? `Filtre dışı kart: ${bypN} (SFP ${bypBy.sfp} · patlama ${bypBy.burst} · hareket ${bypBy.move}); 60 dk sonra aşağı ${bypFullN ? '%' + (bypDown / bypFullN * 100).toFixed(0) : '—'} (${bypFullN}); kayıtlı ${snapN} kart` : null;
   const oc = { düştü: counts.drops, devam: acc.oc('devam'), yatay: acc.oc('yatay') };
-  const md = [
+  const mdTop = [
     `# Haftalık istatistik — ${label}`,
     '',
     `Kapsam: ${fmt(from)} → ${fmt(cutoff)} (TSİ) · ${counts.cards} kart · ${counts.peaks} tepe adayı (${counts.drops} düştü) · ${counts.touches} seviye teması`,
@@ -217,7 +289,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
     '',
     '## Düşüş defteri (özet)',
     '```',
-    plain(dropText(drops, { title: `${counts.drops} düşüş`, s, E, counts: oc })),
+    plain(dropAcc.text({ title: `${counts.drops} düşüş`, counts: oc })),
     '```',
     '',
     '## Teyit adayları (tüm tepe adayları: düştü / devam / yatay)',
@@ -235,50 +307,30 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
     '',
     '## Seviye tepkisi (özet)',
     '```',
-    plain(touchText(touches, { title: `${counts.touches} temas`, s })),
+    plain(touchAcc.text({ title: `${counts.touches} temas` })),
     '```',
     '',
     `## Düşüşler (${counts.drops})`,
     'Her satır: tepe zamanı · coin · tepe fiyatı · pompa (4 saatlik dipten) · tepe anında RSI 1/3/5/15dk/1s/4s · tepkinin geldiği seviye (tepenin %0.3 içi) · tepede VWAP (σ) · tepeden sonraki 60 dk\'nın dibi ve orada en yakın destek · kart durumu · tepeye göre 5/15/30/60/240 dk en düşük',
     '',
-    ...drops.slice(0, MD_DROP_LINES).map(dropLine),
-    ...(drops.length > MD_DROP_LINES ? [`- … ve ${drops.length - MD_DROP_LINES} düşüş daha — tamamı tepeler.csv'de (outcome = düştü)`] : []),
+    ...top.map(dropLine),
+    ...(counts.drops > MD_DROP_LINES ? [`- … ve ${counts.drops - MD_DROP_LINES} düşüş daha — tamamı tepeler.csv'de (outcome = düştü)`] : []),
     '',
     `## Kartlar (${counts.cards})`,
-    ...cards.map(cardLine),
-    '',
-    '## Sütunlar (CSV)',
-    '- tepeler.csv: her satır bir pompa tepe adayı; outcome = düştü / devam / yatay (CSV\'de süzerek düşüşleri ayır); tepe high\'ından ölçülür, ilk eşik; contPct 0 olduğundan \'devam\' = sonraki mumda herhangi bir yeni high, tepenin ayakta kaldığı anlamına gelmez',
-    '- Ek: cvd*, wick_/clv_/body_<tf> (mum yapısı), greens_*, volTrend15, volPeakX, neg5/neg15/neg1h, bbB_/bbW_<tf> (Bollinger), spd15/accel/pumpAtr (hız), breadth80/pumping/btc5/btc15/btcRsi15 (piyasa), hourTR/dow/session/minToFunding (zaman), ageDays/athDist/fromLow30, dayChg/dayPos, trend_/ema200_<1h|4h>, ichiPos/ichiDist, samples24h/drops24h/cards24h/lastOutcome/minsSinceDrop (coin geçmişi)',
-    '- Binance: basisPct (mark−endeks), liqShort*/liqLong* (likidasyon USDT, liqShortPct15 = 15 dk hacmine oran), oiChg15/oiChg60/oiUsd (açık pozisyon), lsTopAcc/lsTopPos/lsGlobal/takerLS (long/short), obBid1/obBid2 (emir defteri alış payı), spotPrem/spotShare60 (spot)',
-    '- Sonuç: outcome, upBeforeDrop (düşmeden önce en fazla yükseliş %), t1/t2/t3 (−%1/−%2/−%3\'e dk), c5Red/c5Engulf/c5BelowPrev/c5ClosePct/c5Next60Low (ilk tam 5dk teyit mumu)',
-    '- rsi_<tf> · ema21_<tf> (EMA21\'e uzaklık %) · macd_<tf> (down/up/zayıf/güçlü) · hist_<tf> (% fiyat) · stk_/std_<tf> (Stoch RSI) · atr_<tf> (%) · volx_<tf> (son mum hacmi / önceki 20 ortalama) · buy_<tf> (taker alış %) — tf: 1m 3m 5m 15m 1h 4h',
-    '- VWAP: vwD/vwW/vwM_pct ve _sig (günlük/haftalık/aylık; % ve σ), vw90_pct/_sig (kayan 90 dk), vw24h_pct, vw7d_pct, avwLow_pct (pompa dibinden sabitlenmiş)',
-    '- Tepe: pkLv / pkLvKind / pkLvDist / pkLvTouches (tepki seviyesi ve önceki ~100 günde kaç kez test edildiği), pkNear (%0.5 içindeki tüm seviyeler) · Dip: trPct, trMin, trLv, trLvDist, trLvTouches, trNear, trEma (3/5/15dk EMA21 merdiveni), trFalling',
-    '- yollar.csv: her tepe adayının sonraki 15 dk 1m yolu; entry = tepe anı 1dk kapanışı, h/l/c<k> = k. dakikanın en yüksek/en düşük/kapanış değişimi (% , entry\'ye göre), n = kaydedilen dakika (<15 ise eksik). t < cutoff kapsamındaki adaylar; haftalık rapordan sonra diğer kayıtlarla silinir (en fazla 60 gün)',
-    '- temaslar.csv: lvTouches = seviyenin önceki ~100 günde (4s mumlar) kaç ayrı kez test edildiği · kartlar.csv: level_touches',
-    '- tepeler.csv doğruluk sütunları (sonda): sameBar, cardWhen, contSkipped, rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c (kapanmış mumlu RSI), sep3c/sep5c, cfg* (kayıt anı ayarı; cfgVer = package.json sürümü; dataVer = el ile artırılan kayıt/derece sürümü), wick_/clv_ 5mc/15mc, bar5Pct/bar15Pct, volPeakXc (tepe 1dk hacmi / pompa süresindeki mumların ortalaması; payda gerçek mum sayısı), miss60, futQ60t/spotQ60/spotShare60t, dropC15/lowC15/closeC60 (girişe göre), atr2C15 (en sonda; 1: giriş kapanışından 15 dk içinde 2×ATR(5m)% kadar düştü, 0: düşmedi, boş: lowC15 ya da atr5Pct yok; eski satırlarda boş), incTf/inc5/inc15 (eksik 1m\'li mum), lvZoneHiN/lvZoneLoN, pkLvTouchUp/pkLvTouchDn',
-    '- v3 kurulum puanı (tepeler.csv, atr2C15\'ten sonra, derece bunu kullanmaz; v3B kuralı 25.11.2026\'dan beri ⭐ kurulum kartını tetikler (setupCards); dataVer 2026.11.25-2 ve sonrası, eski satırlarda boş): v3_rsi1m (1dk RSI ≥ 85), v3_bb15 (15dk Bollinger %B > 1), v3_stoch5 (5dk Stoch RSI aşağı kesişim), v3_vol3 (3dk hacim ≥ 3 kat), v3_liq (son 15 dk short likidasyon > 0; backtest\'te boş) — 1/0, alan yoksa boş; v3S = bayrakların toplamı (hepsi boşsa boş); v3B = 1: v3S ≥ 4 ve pumpPct ≥ 5 ve aynı pompada (sembolde adaylar arası < 60 dk) daha önce v3B=1 olmayan ilk aday. Kayıtta cfgSetupVer = 1',
-    '- Derece alanları (tepeler.csv sonda; kartlar.csv kurulum 3 kolonundan önceki 16 kolon): grade = o anki kart derecesi (gradeVer 2: 1 + ayrışma + 1s + 15dk + ATR + MACD 5m + Stoch 5m + 3dk RSI), gradeOld = MACD/Stoch/3dk RSI şartsız eski formül (ayrışma eşiği güncel), g_sep/g_h1/g_r15/g_atr/g_macd/g_stoch/g_rsi3hi/g_runaway (0/1), cfgGradeRsi15m/cfgGradeAtr5Pct/cfgGradeMacd5m/cfgGradeStoch5m/cfgSepPct2/cfgGradeRsi3m (o andaki ayar). Eski satırlarda boş',
-    '- Filtre dışı kart (kartlar.csv; mevcut kolonlardan sonra, derece alanlarından önce): snapOk (0/1: kart anında zorunlu filtreler sağlandı mı), snapFails (sağlanmayan şartlar, | ile), filterBypass (1: kart snapOk=0 iken SFP / seri patlaması / hareket yüzünden çıktı), bypassBy (sfp | burst | move | setup). Yalnız kayıt, kural değişmedi; eski satırlarda boş. MD satırındaki "aşağı" = 60 dk kapanış < 0 (tam pencereli kartlar, n parantezde)',
-    '- ⭐ v3 B kurulum kartı (kartlar.csv en son 3 kolon, 25.11.2026; eski satırlarda boş): setup (1: kart v3 B kurulumu ile çıktı ya da aynı mumdaki karta ⭐ eklendi, 0: değil), setupS (v3S, 0–5), setupPump (pumpPct %). Kural tepeler.csv v3B ile aynı (aday anında karar); filtre dışı çıkan kurulum kartında bypassBy = setup',
-    '- v3S (kartlar.csv en son kolon, 25.11.2026; eski satırlarda boş): her kartta kart anındaki v3 puanı (0–5; 1dk RSI ≥85, 15dk BB %B>1, 5dk Stoch aşağı, 3dk hacim ≥3 kat, short likidasyon; tepeler.csv v3S ile aynı hesap). Yalnız bilgi: derece ve kontrol listesi puanına girmez; setupS yalnız kurulum kartında dolu, v3S her kartta. Alan yoksa (ör. backtest\'te likidasyon) mevcut bayraklarla toplanır',
-    '- temaslar.csv: pb0, belowMin (sonda)',
-    '- Fiyat yapısı (dipler.csv ve destekler.csv sonunda, yalnız kapanmış mum): ms_<5m|15m|1h> (son iki pivot: HH-HL / LH-LL / karışık; pivot ±3 mum), bos_/bosMin_/choch_<tf> (son yapı kırılımı up/down, kaç dk önce, 1 = öncekinin tersi), dblBot_/dblTop_/hl_<15m|5m> (ikili dip/tepe fark ≤ %0.5 ve arada ≥ %1; son pivot dip yüksek), fvgBullDist_/fvgBullSize_/fvgBullAge_/inFvgBull_/fvgBearDist_<5m|15m|1h> (doldurulmamış FVG; altta boğa / üstte ayı, %), e2150_/e2150X_/e2150Gap_<1m|3m> (EMA21>EMA50, işaretli kesişim yaşı, fark %), tk_/tkX_/tkGap_/tkCloud_<5m|15m|1h> (Tenkan>Kijun, işaretli kesişim yaşı, fark %, buluta göre üst/içinde/alt)',
-    '- tepeler.csv en son 3 kolon (v3B\'den sonra; 25.11.2026, eski satırlarda boş): breadth20 (evrende 15dk RSI ≤ 20 coin %), dumping (60 dk\'da ≥ %3 düşen coin sayısı), q24h (son 24 kapanmış 1s mumun USDT hacmi); backtest\'te breadth20/dumping boş',
-    '- dipler.csv: her satır bir düşüş dip adayı (tepeler.csv\'nin aynası). Baş: id, symbol, time, dip (adayın 1m low\'u), outcome (döndü = 15 dk içinde önce dibin %1.5 üstü · devam = önce dibin altı · yatay = ikisi de değil; aynı mumda ikisi: kapanış > açılış ise döndü, sameBar=1), bounceMin, card, cardGrade · low/high/close 5–240 (dibe göre %) · ardından tepeler.csv ile aynı adlı ve aynı anlamlı gösterge kolonları (rsi_<tf>, vwD_sig, cvdNet15, cvdDiv (ayı ayrışması, anlamı değişmedi), funding, liqLong15, btc1h …)',
-    '- dipler.csv dipe özel: dumpPct/dumpMin (4s tepeden düşüş % ve dk), dpLv/dpLvKind/dpLvDist/dpLvTouches/dpNear/dpLvTouchUp/dpLvTouchDn (dibin %0.3 içindeki en yakın seviye), rbPct/rbMin/rbLv… (dipten sonraki 60 dk\'nın tepesi ve oradaki en yakın direnç), downBeforeBounce (dönmeden önce dibin en fazla ne kadar altı, %, ≤ 0), u1/u2/u3 (dipten +%1/+%2/+%3\'e dk), c5Green/c5Engulf (boğa yutan)/c5AbovePrev/c5ClosePct/c5Next60High (ilk tam 5dk mum), highC15/lowC60/closeC60/closeC240/bounceC15 (giriş = aday 1m kapanışı), avwHigh_pct (düşüşün 4s tepesinden sabitlenmiş VWAP; avwLow_pct dipte boş), cvdDivBull (boğa CVD ayrışması), bounces24h/minsSinceBounce (drops24h/minsSinceDrop dipte boş), pumpAtr = dumpPct / 1s ATR %, volPeakX/volPeakXc = dip 1dk hacmi / düşüş süresi ortalaması, cfgDumpPct/cfgBouncePct/cfgBounceWindowMin/cfgSampleGapMin, dipVer, breadth20/dumping/q24h',
-    '- destekler.csv: her satır bir desteğe ÜSTTEN temas (önceki 1m kapanış seviyenin %0.3 üstünde, mumun dibi %0.3 yakınında ya da altında; aynı seviye 60 dk\'da bir). name (Fib oranı adı içinde), kind, value, lvTouches · card/dip (±5 dk kart / dip adayı) · rsi3/rsi5/rsi15, emaGap (3dk EMA21\'e %), funding, btc1h · wick0 (temas mumu dibinden kapanışa %), aboveMin (seviyenin altına indikten sonra 1m kapanışın üstüne döndüğü ilk dk), brokeMin (5dk kapanış seviyenin %0.3 altında), held (60. dk kapanış üstte), rally/rallyMin (o ana kadarki dipten en yüksek tepki %) · up/dn/c <5,15,30> ve up/dn/c60 (seviyeye göre %) · temas anı göstergeleri (rsi_<tf>, VWAP, likidasyon, bbB_*, cvdNet15/60, breadth*, q24h …)',
-    '- Kart şartı: rsiOk, hits, ok, fails (rsi|seviye…), score, checkOk · sonrası: low/high/close 5, 15, 30, 60, 240 (tepeye göre %)',
-    '',
-  ].filter(x => x != null).join('\n');
+  ].filter(x => x != null);
 
-  // MD de zip'in içinde (tek belge); özet en sonda bilindiği için girdi en son kapanır (tek zip'te arşivin son girdisi)
+  // MD de zip'in içinde (tek belge), bölüm bölüm yazılır (dev bir string kurulmaz); özet en sonda bilindiği için girdi en son kapanır
   const mz = zip.entry(`haftalik-${label}.md`);
-  await mz.write(md);
+  await mz.write(mdTop.join('\n') + '\n');
+  await store.forEachCard({ until: cutoff }, async r => { if (r.kind === 'card') await mz.write(cardLine(r) + '\n'); });
+  await mz.write(['', ...MD_COLUMNS_NOTE].join('\n') + '\n');
   await mz.end();
   const files = await zip.finish();
-  return { label, md, files, counts, cutoff, from, dips: { n: nDips, ...dipOc }, stouches: nST };
+  const out = { label, files, counts, cutoff, from, dips: { n: nDips, ...dipOc }, stouches: nST };
+  // md: yalnız testler için; açık metin tutulmaz, istenince sıkıştırılmış girdiden açılır
+  const mdRaw = zipEntryRaw(files, `haftalik-${label}.md`);        // yalnız sıkıştırılmış MD (~yüzlerce KB) elde kalır; cleanup() sonrası da okunur
+  Object.defineProperty(out, 'md', { enumerable: true, get: () => (mdRaw ? zlib.inflateRawSync(mdRaw).toString('utf8') : null) });
+  return out;
 }
 
 /**

@@ -218,21 +218,102 @@ function levelBlock(name, x) {
   ].join('\n');
 }
 
-function touchText(rows, { title = '', filter = '', s = {} } = {}) {
+/** Büyüyen sayı tamponu (Float64Array) — eski median() ile AYNI sonuç. Sayı olmayan / NaN değerler (null, undefined …) seyrek tabloda
+ *  yerinde saklanır; varsa eski (süzmeyen) median() çalıştırılır, böylece null'lı eski satırlarda da çıktı aynı kalır. */
+function medBuf() {
+  let a = new Float64Array(32), n = 0, exc = null;
+  return {
+    push(v) {
+      if (typeof v !== 'number' || v !== v) { (exc || (exc = new Map())).set(n, v); v = NaN; }
+      if (n === a.length) { const b = new Float64Array(n * 2); b.set(a); a = b; }
+      a[n++] = v;
+    },
+    median() {
+      if (!n) return null;
+      if (exc) { const arr = Array.from(a.subarray(0, n)); for (const [i, v] of exc) arr[i] = v; return median(arr); }
+      const b = a.slice(0, n).sort(); const m = n >> 1; return n % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+    },
+  };
+}
+
+/**
+ * touchSum(a)'nın metinde kullanılan alanlarının artımlı sürümü (a dizisi tutulmaz): n, cards, rej, rejPb, rejMin, first, firstHeld,
+ * falling, stopN, stops, win. add(temas) çağrı sırası = a dizisi sırası. { win, rejMin }: yalnız gereken ölçüler tutulur (bellek).
+ */
+function createSumAcc({ win = false, rejMin = false } = {}) {
+  let n = 0, cards = 0, rej = 0, first = 0, firstHeld = 0, falling = 0, stopN = 0;
+  const stops = new Map(), rejPb = medBuf(), rejMn = rejMin ? medBuf() : null;
+  const ret = TOUCH_WINS.map(() => 0), pbs = win ? TOUCH_WINS.map(() => medBuf()) : null;
+  return {
+    get n() { return n; },
+    add(e) {
+      n++;
+      if (e.card) cards++;
+      if (e.brokeMin != null && (!(e.pb > 0) || e.brokeMin <= e.pbMin)) { first++; if (e.held) firstHeld++; }
+      else {
+        rej++; rejPb.push(e.pb); if (rejMn) rejMn.push(e.pbMin);
+        if (e.stop) { stopN++; stops.set(e.stop, (stops.get(e.stop) || 0) + 1); }
+        if (e.falling) falling++;
+      }
+      if (win) {
+        for (let i = 0; i < TOUCH_WINS.length; i++) {
+          const w = TOUCH_WINS[i];
+          if (!(e.brokeMin != null && e.brokeMin <= w)) ret[i]++;
+          const v = w === 60 ? e.pb : e[`pb${w}`];
+          if (v != null) pbs[i].push(v);
+        }
+      }
+    },
+    sum() {
+      return {
+        n, cards, rej, rejPb: rejPb.median(), rejMin: rejMn ? rejMn.median() : null, first, firstHeld, falling, stopN,
+        stops: [...stops.entries()].sort((x, y) => (x[0] === 'yok') - (y[0] === 'yok') || y[1] - x[1]),
+        win: win ? Object.fromEntries(TOUCH_WINS.map((w, i) => [w, { ret: n ? ret[i] / n * 100 : null, pb: pbs[i].median() }])) : null,
+      };
+    },
+  };
+}
+
+/**
+ * Seviye tepkisi metni için artımlı sayaç — temas satırları bellekte TUTULMAZ (haftalık raporda 50–200 bin temas).
+ * add(temas) → text({title}) = touchText(satırlar, { title, filter, s }) ile AYNI metin.
+ */
+function createTouchAcc({ filter = '', s = {} } = {}) {
   const f = filter.trim().toLocaleLowerCase('tr');
-  const sel = f ? rows.filter(e => e.name.toLocaleLowerCase('tr').includes(f)) : rows;
-  const head = `📐 <b>Seviye tepkisi</b>${f ? ` · “${filter.trim()}”` : ''}${title ? `\n🗓 ${title}` : ''}
+  const minT = s.chartMinTouches ?? 4;
+  let n = 0, nCalm = 0, nKnown = 0;
+  const pump = createSumAcc({ win: true, rejMin: true }), calm = createSumAcc({ win: true });
+  const byName = new Map(), str = [createSumAcc(), createSumAcc(), createSumAcc()];
+  return {
+    get n() { return n; },
+    add(e) {
+      if (f && !e.name.toLocaleLowerCase('tr').includes(f)) return;
+      n++;
+      if (!e.rsiOk) { nCalm++; calm.add(e); return; }
+      pump.add(e);
+      let g = byName.get(e.name);
+      if (!g) byName.set(e.name, g = createSumAcc());
+      g.add(e);
+      if (e.lvTouches != null) {
+        nKnown++;
+        if (e.lvTouches >= minT) str[0].add(e);
+        if (e.lvTouches >= 1 && e.lvTouches < minT) str[1].add(e);
+        if (e.lvTouches === 0) str[2].add(e);
+      }
+    },
+    text({ title = '' } = {}) {
+      const head = `📐 <b>Seviye tepkisi</b>${f ? ` · “${filter.trim()}”` : ''}${title ? `\n🗓 ${title}` : ''}
 <i>Dirence alttan temas → 5/15/30/60 dk</i>`;
-  if (!sel.length) return `${head}\n\nKayıt yok.`;
-  const rsiMin = s.rsiMin ?? 85, minTFs = s.minTFs ?? 2;
-  const pump = sel.filter(e => e.rsiOk), calm = sel.filter(e => !e.rsiOk);
-  const groups = touchGroups(sel).filter(g => g.rsi.n > 0).sort((a, b) => b.rsi.n - a.rsi.n);
-  const big = groups.filter(g => g.rsi.n >= MIN_N), small = groups.filter(g => g.rsi.n < MIN_N);
-  const levels = big.length || small.length ? [
-    `📊 <b>Seviyelere göre (pompa)</b>`,
-    ...big.map(g => levelBlock(shortName(g.name), g.rsi)),
-    ...(small.length ? [`▫️ Az örnek (&lt;${MIN_N}): ${small.map(g => `${shortName(g.name)} (${g.rsi.n})`).join(', ')}`] : []),
-  ].join('\n\n') : '';
+      if (!n) return `${head}\n\nKayıt yok.`;
+      const rsiMin = s.rsiMin ?? 85, minTFs = s.minTFs ?? 2;
+      const names = [...TOUCH_ORDER.filter(x => byName.has(x)), ...[...byName.keys()].filter(x => !TOUCH_ORDER.includes(x)).sort()];
+      const groups = names.map(name => ({ name, rsi: byName.get(name).sum() })).sort((a, b) => b.rsi.n - a.rsi.n);
+      const big = groups.filter(g => g.rsi.n >= MIN_N), small = groups.filter(g => g.rsi.n < MIN_N);
+      const levels = big.length || small.length ? [
+        `📊 <b>Seviyelere göre (pompa)</b>`,
+        ...big.map(g => levelBlock(shortName(g.name), g.rsi)),
+        ...(small.length ? [`▫️ Az örnek (&lt;${MIN_N}): ${small.map(g => `${shortName(g.name)} (${g.rsi.n})`).join(', ')}`] : []),
+      ].join('\n\n') : '';
   const how = `<blockquote expandable>ℹ️ <b>Nasıl ölçülür</b>
 • Temas: önceki 1 dk kapanışı seviyenin %0.3'ten fazla altında, mumun tepesi seviyeye %0.3 yaklaştı (aynı seviye 60 dk'da bir)
 • Pompa: temas anında 3dk/5dk/15dk RSI(${s.rsiPeriod ?? 14})'ten en az ${minTFs}'si ≥ ${rsiMin}
@@ -244,24 +325,31 @@ function touchText(rows, { title = '', filter = '', s = {} } = {}) {
 • Seviye: kartlardaki dirençler (MA200/EMA200, 7/30g en yüksek, günlük/haftalık bölge, trend, 1h/4h tepe, 1 saatlik Fib)
 • Seviye gücü: seviyenin önceki 100 günde (4s mumlar) kaç ayrı kez test edildiği — tepe seviyeye %0.5 yaklaştı ve kapanış üstünde kalmadı
 • Kazanç/kayıp hesabı değildir</blockquote>`;
-  const minT = s.chartMinTouches ?? 4;
-  const strengthBlock = (() => {
-    const known = pump.filter(e => e.lvTouches != null);
-    if (!known.length) return null;
-    const line = (label, a) => { const x = touchSum(a); return x.n ? `${label} · ${x.n} temas\n   🔻 Ret ${pc(x.rej / x.n * 100)} · 📉 ${pc1(x.rejPb)} · 🚀 kırıp kalan ${x.first ? `${x.firstHeld}/${x.first}` : '—'}` : `${label} · —`; };
-    return [`💪 <b>Seviye gücüne göre</b> (pompa)`,
-      line(`▪️ ${minT}+ kez test edilmiş`, known.filter(e => e.lvTouches >= minT)),
-      line(`▪️ 1–${minT - 1} kez`, known.filter(e => e.lvTouches >= 1 && e.lvTouches < minT)),
-      line('▪️ İlk kez', known.filter(e => e.lvTouches === 0))].join('\n');
-  })();
-  const parts = [head, mainBlock(`🔥 <b>Pompa: RSI ${rsiMin}+ iken</b>`, touchSum(pump)), strengthBlock, shortBlock(`💤 <b>RSI şartı yokken</b> (${calm.length} temas)`, touchSum(calm)), levels, how].filter(Boolean);
-  let out = parts.join('\n\n');
-  while (out.length > 4000 && big.length > 1) {
-    big.pop();
-    const lv = [`📊 <b>Seviyelere göre (pompa)</b>`, ...big.map(g => levelBlock(shortName(g.name), g.rsi)), `▫️ … diğerleri: /seviye 7 &lt;ad&gt;`].join('\n\n');
-    out = [head, mainBlock(`🔥 <b>Pompa: RSI ${rsiMin}+ iken</b>`, touchSum(pump)), strengthBlock, shortBlock(`💤 <b>RSI şartı yokken</b> (${calm.length} temas)`, touchSum(calm)), lv, how].filter(Boolean).join('\n\n');
-  }
-  return out.slice(0, 4096);
+      const strengthBlock = (() => {
+        if (!nKnown) return null;
+        const line = (label, acc) => { const x = acc.sum(); return x.n ? `${label} · ${x.n} temas\n   🔻 Ret ${pc(x.rej / x.n * 100)} · 📉 ${pc1(x.rejPb)} · 🚀 kırıp kalan ${x.first ? `${x.firstHeld}/${x.first}` : '—'}` : `${label} · —`; };
+        return [`💪 <b>Seviye gücüne göre</b> (pompa)`,
+          line(`▪️ ${minT}+ kez test edilmiş`, str[0]),
+          line(`▪️ 1–${minT - 1} kez`, str[1]),
+          line('▪️ İlk kez', str[2])].join('\n');
+      })();
+      const pumpSum = pump.sum(), calmSum = calm.sum();
+      const parts = [head, mainBlock(`🔥 <b>Pompa: RSI ${rsiMin}+ iken</b>`, pumpSum), strengthBlock, shortBlock(`💤 <b>RSI şartı yokken</b> (${nCalm} temas)`, calmSum), levels, how].filter(Boolean);
+      let out = parts.join('\n\n');
+      while (out.length > 4000 && big.length > 1) {
+        big.pop();
+        const lv = [`📊 <b>Seviyelere göre (pompa)</b>`, ...big.map(g => levelBlock(shortName(g.name), g.rsi)), `▫️ … diğerleri: /seviye 7 &lt;ad&gt;`].join('\n\n');
+        out = [head, mainBlock(`🔥 <b>Pompa: RSI ${rsiMin}+ iken</b>`, pumpSum), strengthBlock, shortBlock(`💤 <b>RSI şartı yokken</b> (${nCalm} temas)`, calmSum), lv, how].filter(Boolean).join('\n\n');
+      }
+      return out.slice(0, 4096);
+    },
+  };
 }
 
-module.exports = { excluded60, excludedNote, median, pctS, fmtDate, compact, CLASSES, classTable, nLabel, load, touchGroups, touchSum, touchText, TOUCH_ORDER };
+function touchText(rows, { title = '', filter = '', s = {} } = {}) {
+  const acc = createTouchAcc({ filter, s });
+  for (const e of rows) acc.add(e);
+  return acc.text({ title });
+}
+
+module.exports = { createTouchAcc, excluded60, excludedNote, median, pctS, fmtDate, compact, CLASSES, classTable, nLabel, load, touchGroups, touchSum, touchText, TOUCH_ORDER };
