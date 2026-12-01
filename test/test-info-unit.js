@@ -272,6 +272,25 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
       assert(so3.set('gradeEmaMax', '12').ok && so3.get().gradeEmaMax === 12, '/ayar ile değişir');
       assert(so3.set('gradeVwapSigma', '1.2').ok && so3.get().gradeVwapSigma === 1.2);
       assert(so3.set('gradeRsi1h', '70').ok, 'eski anahtar /ayar ile hâlâ değişir (menüde değil)'); }
+    // (f) kart Detay: derece bölümü yeni 3 şartı gösterir; 1s/4s, ATR, MACD, Stoch, kaçak pompa satırı yok
+    { const { formatCard, toPlain } = require(`${REPO}/src/infoCard`);
+      const mk = o => ({ ...all3, rsiOk: true, ok: true, hits: 3, price: 1, levels: [], windows: [60, 15], macd: {}, check: { score: 1, total: 8, items: [] },
+        conf: { h1: 92, h4: 85 }, level: { name: '4h tepe', value: 1.01, dist: -1, zone: 'near', kind: 'swing' }, ...o });
+      const fc = (sn, ss = V) => formatCard({ id: 'X-1', symbol: 'XUSDT', seq: 1, t: Date.UTC(2026, 11, 1, 10), price: 1, snap: { ...sn, grade: eng.rsiGrade(sn, ss) }, news: [], tags: [], trig: {} }, ss);
+      const f4 = fc(mk()), d4 = toPlain(f4.details);
+      assert(d4.includes('🏅 Derece 4/4 🔴🔴🔴🔴'), d4);
+      assert(d4.includes('✅ RSI 3/5/15dk ≥ 90: 3dk 92.0 · 5dk 91.0 · 15dk 90.0'), d4);
+      assert(d4.includes('✅ EMA21 uzaklık %6–10: 3dk +%6.0 · 5dk +%8.5 · 15dk +%10.0'), d4);
+      assert(d4.includes('✅ Günlük VWAP ≥ 1.5σ: +1.50σ'), d4);
+      assert(!/1s RSI|Kaçak pompa|5dk ATR|MACD zayıflıyor|Stoch RSI aşağı kesişim/.test(d4.split('📈')[0]), 'derece bölümünde 1s/4s ve v2 şartları yok: ' + d4);
+      assert(f4.details.length < 4000 && f4.text.length < 4000);
+      const d1 = toPlain(fc(mk({ rsi: R(86, 86, 86), sepPct: { '3m': 2, '5m': 2 }, vwap: null })).details);
+      assert(d1.includes('🏅 Derece 1/4') && d1.includes('▫️ RSI 3/5/15dk ≥ 90') && d1.includes('▫️ EMA21 uzaklık %6–10: 3dk +%2.0 · 5dk +%2.0 · 15dk —') && d1.includes('▫️ Günlük VWAP ≥ 1.5σ: —'), d1);
+      const d3 = toPlain(fc(mk({ level: null })).details);
+      assert(d3.includes('🏅 Derece 3/4 🔴🔴🔴 · direnç yok → en fazla 3'), d3);
+      const dS = toPlain(fc(mk(), { ...V, gradeRsiShort: 88, gradeEmaMin: 5, gradeEmaMax: 12, gradeVwapSigma: 1.2 }).details);
+      assert(dS.includes('RSI 3/5/15dk ≥ 88') && dS.includes('EMA21 uzaklık %5–12') && dS.includes('Günlük VWAP ≥ 1.2σ'), 'ayar değerleri metinde');
+      console.log('--- Derece v3 Detay örneği ---\n' + d4.split('\n').filter(l => /🏅|✅|▫️/.test(l)).join('\n')); }
   }
   ok('Derece v3: 3 şart her biri +1 (üçü 4), 1s/4s ve v2 şartları etkisiz, seviyesiz en fazla 3, gradeV2 = v2 formülü, eski ayar dosyası → yeni varsayılanlar');
   // K15: çakışma adayı da direnç tarafında olmalı — ref'in altında kalan (dist > dipAbovePct) seviye conf sayılmaz
@@ -512,7 +531,14 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   a = probe(105 / 1.03); assert.strictEqual(a.snap.sepOk, true); assert.strictEqual(a.sepItem.pts, 1);
   // tutarlılık: derece sep true ⇔ liste sep puanı > 0 (3m/5m değişik karışımlarında)
   for (const e5 of [105 / 1.005, 105 / 1.029, 105 / 1.031, 105 / 1.06, 105 / 1.11, 105 / 0.97]) { const r = probe(e5); assert.strictEqual(r.cond, r.sepItem.pts > 0, 'derece ve liste ayrışma kararı aynı: 5m=' + r.sep['5m']); }
-  ok('S1-100: 3m=5/5m=1 → derece sep yok + liste 0 puan; 3m=5/5m=4 → ikisi de %3 kademesini alır; derece ve liste kararı aynı');
+  // derece v3: 15dk EMA21 uzaklığı evaluate'te (15m EMA21 = 100, fiyat 105 → %5), separationPct ile aynı; emaBand 3/5/15'in üçünü ister
+  { const S = mk(105 / 1.07), sn = eng.evaluate(S, g, {}, true);
+    assert(Math.abs(sn.sepPct['15m'] - 5) < 1e-6, '15dk ayrışma: ' + JSON.stringify(sn.sepPct));
+    assert.strictEqual(sn.sepPct['15m'], eng.separationPct(S, '15m', sn.price), 'aynı fonksiyon');
+    assert.strictEqual(eng.gradeConds(sn, g).emaBand, false, '3dk %5 < 6 → bant dışı');
+    assert.strictEqual(eng.gradeConds(sn, { ...g, gradeEmaMin: 5, gradeEmaMax: 7.5 }).emaBand, true, '3dk 5 · 5dk 7 · 15dk 5 → %5–7.5 bandında');
+    assert.strictEqual(eng.gradeConds(sn, { ...g, gradeEmaMin: 5, gradeEmaMax: 6.9 }).emaBand, false, '5dk %7 > 6.9 → bant dışı'); }
+  ok('S1-100: 3m=5/5m=1 → derece sep yok + liste 0 puan; 3m=5/5m=4 → ikisi de %3 kademesini alır; derece ve liste kararı aynı; 15dk ayrışma evaluate\'te');
 }
 
 // ── v3 kurulum puanı (gölge): her şart tek tek, sınır, null ──

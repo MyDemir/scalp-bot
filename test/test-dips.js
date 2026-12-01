@@ -213,10 +213,13 @@ const now = Date.UTC(2026, 9, 5, 0, 2);
   const th = Z['tepeler.csv'].replace('﻿', '').split('\n')[0].split(',');
   assert.deepStrictEqual(th, dropCols(), 'tepeler.csv başlığı = dropCols');
   // main (a1e32ba) tepeler.csv başlığı: 299 kolon, sha1 aşağıda — önceki kolonlar birebir aynı sırada, yalnız sonda 3 yeni kolon
-  const prev = th.slice(0, -3);
+  // 01.12.2026: en sona derece v3 8 kolonu eklendi (önceki 302 kolon aynı)
+  const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
+  assert.deepStrictEqual(th.slice(-8), G3C);
+  const th0 = th.slice(0, -8), prev = th0.slice(0, -3);
   assert.strictEqual(prev.length, 299);
   assert.strictEqual(require('crypto').createHash('sha1').update(prev.join(',')).digest('hex'), 'db53bbb18db8351095f547088c9091bc02a1be7e', 'main\'deki tepeler.csv kolon sırası aynı');
-  assert.deepStrictEqual(th.slice(-3), ['breadth20', 'dumping', 'q24h']);
+  assert.deepStrictEqual(th0.slice(-3), ['breadth20', 'dumping', 'q24h']);
   assert.deepStrictEqual(prev.slice(-8), ['atr2C15', 'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B']);
   assert(w.md.includes('## Dip defteri (özet)') && w.md.includes('Dip adayı: 2 · döndü 1 (%50)') && w.md.includes('- dipler.csv:'), 'MD dip bölümü');
   assert(!/\b(al|sat)\b/i.test(w.md.split('## Dip defteri (özet)')[1].split('## Seviye')[0]), 'al/sat dili yok');
