@@ -87,7 +87,7 @@ Kartta 🔔 satırı `⚠️ Sahte kırılım` (ya da `⚠️ Sahte kırılım (
 · `#SAHTEKIRILIM`. Derece aynı hesapla. Aynı coinde bir SFP kartından sonra 30 dk yeni SFP kartı gelmez.
 Aynı coinde kartlar **#1, #2 …** diye numaralanır; kapanmış 15m RSI 75'in altına inince numara sıfırlanır.
 
-**⭐ v3 kurulum kartı** (`setupCards`, varsayılan açık; `/ayarlar` → 📊 Kart → v3 kurulum ya da `/ayar setupCards false`;
+**⭐ v3 kurulum kartı** (`setupCards`, varsayılan **kapalı** (1.12.2026: H49 kartlarında tabandan iyi değildi, günde ~28 mesaj); açmak için `/ayarlar` → 📊 Kart → v3 kurulum ya da `/ayar setupCards true`;
 25.11.2026). Mevcut kart tetiklerinin hiçbiri değişmez; bu ek bir tetiktir. Bir pompa tepe adayı (tepe defteri) oluştuğu
 mumda v3 puanı **S ≥ 4/5** (1dk RSI ≥ 85 · 15dk Bollinger %B > 1 · 5dk Stoch RSI aşağı kesişim · 3dk hacim ≥ 3 kat ·
 son 15 dk short likidasyon > 0) **ve pompa ≥ %5** ise, o pompanın (sembolde adaylar arası < 60 dk) ilk böyle adayı için kart gelir.
