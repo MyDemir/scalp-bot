@@ -106,17 +106,25 @@ const GRADE_FLAGS = [
   ['g_stoch', () => '5dk Stoch RSI aşağı kesişim'],
   ['g_rsi3hi', c => `3dk RSI ≥ ${c.cfgGradeRsi3m ?? 90}`],
 ];
-/** Derece v2 şart bayrakları (gradeAudit): [{ key, label, ok }]; kayıtta yoksa boş. */
+/** Derece v3 (gradeVer ≥ 3, 01.12.2026) şart bayrakları; eşikler kayıttaki cfgGrade* (yoksa varsayılan) */
+const GRADE3_FLAGS = [
+  ['g_rsiShort', c => `RSI 3/5/15dk ≥${c.cfgGradeRsiShort ?? 90}`],
+  ['g_emaBand', c => `EMA21 %${c.cfgGradeEmaMin ?? 6}–${c.cfgGradeEmaMax ?? 10}`],
+  ['g_vwap', c => `VWAP ≥${c.cfgGradeVwapSigma ?? 1.5}σ`],
+];
+const isV3 = c => isNum(c?.gradeVer) && Number(c.gradeVer) >= 3;
+/** Derece şart bayrakları (gradeAudit): gradeVer ≥ 3 → v3'ün 3 bayrağı, değilse v2 bayrakları: [{ key, label, ok }]; kayıtta yoksa boş. */
 function gradeFlags(c) {
-  if (!c || !GRADE_FLAGS.some(([k]) => k in c)) return [];
-  return GRADE_FLAGS.filter(([k]) => k in c).map(([k, label]) => ({ key: k, label: label(c), ok: Number(c[k]) === 1 || c[k] === true }));
+  const defs = isV3(c) ? GRADE3_FLAGS : GRADE_FLAGS;
+  if (!c || !defs.some(([k]) => k in c)) return [];
+  return defs.filter(([k]) => k in c).map(([k, label]) => ({ key: k, label: label(c), ok: Number(c[k]) === 1 || c[k] === true }));
 }
 function gradeFlagsHtml(c) {
   const flags = gradeFlags(c);
   if (!flags.length) return '';
   const chips = flags.map(f => `<span class="flag ${f.ok ? 'on' : 'off'}" title="${f.ok ? 'sağlandı' : 'sağlanmadı'}">${f.ok ? '✓' : '·'} ${escapeHtml(f.label)}</span>`).join('');
-  const run = Number(c.g_runaway) === 1 ? '<span class="flag warn" title="1s ya da 4s RSI tavanın üstünde: derece en fazla 2">Kaçak pompa: derece tavanı</span>' : '';
-  const ver = isNum(c.gradeVer) ? `<span class="muted small">derece v${escapeHtml(c.gradeVer)}${isNum(c.gradeOld) ? ' · eski formül ' + escapeHtml(c.gradeOld) : ''}</span>` : '';
+  const run = !isV3(c) && Number(c.g_runaway) === 1 ? '<span class="flag warn" title="1s ya da 4s RSI tavanın üstünde: derece en fazla 2">Kaçak pompa: derece tavanı</span>' : '';
+  const ver = isNum(c.gradeVer) ? `<span class="muted small">derece v${escapeHtml(c.gradeVer)}${isV3(c) && isNum(c.gradeV2) ? ' · v2 formül ' + escapeHtml(c.gradeV2) : isNum(c.gradeOld) ? ' · eski formül ' + escapeHtml(c.gradeOld) : ''}</span>` : '';
   return `<div class="flags">${chips}${run}${ver}</div>`;
 }
 

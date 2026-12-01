@@ -150,6 +150,9 @@ function createSettings({ file = defaultFile(), defaults = cfg.info, persist = t
       if (d.type === 'int') v = Math.round(v);
       v = round(v, d.step);
       if (v < d.min || v > d.max) return { ok: false, error: `${key} ${d.min}–${d.max} arasında olmalı` };
+      // Derece v3 EMA21 bandı: alt sınır üst sınırı geçemez (bant boş kalırdı) — reddedilir, değer değişmez
+      if (key === 'gradeEmaMin' && v > values.gradeEmaMax) return { ok: false, error: `gradeEmaMin (${v}) gradeEmaMax'tan (${values.gradeEmaMax}) büyük olamaz; önce gradeEmaMax'ı artır` };
+      if (key === 'gradeEmaMax' && v < values.gradeEmaMin) return { ok: false, error: `gradeEmaMax (${v}) gradeEmaMin'den (${values.gradeEmaMin}) küçük olamaz; önce gradeEmaMin'i azalt` };
     }
     const prev = values[key];
     values[key] = v;

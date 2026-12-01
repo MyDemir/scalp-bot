@@ -49,6 +49,16 @@ assert(text.includes('5dk ATR %1.31'), 'ATR from atr5Pct');
 assert(text.includes('🔔 sesli'), 'silent=false → sesli');
 assert(html.includes('flag on') && text.includes('15dk RSI ≥ 85') && text.includes('derece v2 · eski formül 2'), 'grade v2 flags shown');
 assert.deepStrictEqual(P.gradeFlags(card).filter(f => f.ok).map(f => f.key), ['g_sep', 'g_h1', 'g_r15', 'g_rsi3hi']);
+// Derece v3 (gradeVer 3, 01.12.2026): v3'ün 3 bayrağı, eşikler kayıttaki cfgGrade*; kaçak pompa uyarısı yok; v2 kayıt (gradeVer 2) eskisi gibi
+{ const c3 = { ...card, gradeVer: 3, g_runaway: 1, g_rsiShort: 1, g_emaBand: 0, g_vwap: 1, gradeV2: 2, cfgGradeRsiShort: 92, cfgGradeEmaMin: 5, cfgGradeEmaMax: 11, cfgGradeVwapSigma: 1.2 };
+  const h3 = P.renderCard(c3, now), t3 = strip(h3);
+  assert.deepStrictEqual(P.gradeFlags(c3).map(f => [f.key, f.label, f.ok]), [['g_rsiShort', 'RSI 3/5/15dk ≥92', true], ['g_emaBand', 'EMA21 %5–11', false], ['g_vwap', 'VWAP ≥1.2σ', true]]);
+  assert(t3.includes('RSI 3/5/15dk ≥92') && t3.includes('EMA21 %5–11') && t3.includes('VWAP ≥1.2σ') && t3.includes('derece v3 · v2 formül 2'), 'v3 bayrakları: ' + t3);
+  assert(!t3.includes('Kaçak pompa') && !t3.includes('15dk RSI ≥ 85') && !t3.includes('1s RSI bandında'), 'v3\'te kaçak pompa uyarısı ve v2 bayrakları yok');
+  const d3 = P.gradeFlags({ gradeVer: 3, g_rsiShort: 0, g_emaBand: 1, g_vwap: 0 }).map(f => f.label);
+  assert.deepStrictEqual(d3, ['RSI 3/5/15dk ≥90', 'EMA21 %6–10', 'VWAP ≥1.5σ'], 'cfg yoksa varsayılan eşik');
+  const t2 = strip(P.renderCard({ ...card, g_runaway: 1 }, now));
+  assert(t2.includes('Kaçak pompa: derece tavanı') && t2.includes('15dk RSI ≥ 85'), 'gradeVer 2: eski bayraklar ve kaçak pompa uyarısı aynen'); }
 // Kart sonrası: yalnız fiyat değişimi, %; dolmayan pencere "bekliyor"
 assert(text.includes('−%0.42') && text.includes('−%1.10'), 'fwd 5/15 close change shown as %');
 assert.strictEqual(P.fmtFwd(card.fwd, 30, false, T0, now).text, 'bekliyor', '30 dk not elapsed yet');

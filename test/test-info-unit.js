@@ -271,7 +271,13 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
       assert.deepStrictEqual([v.gradeRsi1h, v.gradeAtr5Pct, v.gradeRunawayMax, v.sepPct2], [75, 1.5, 3, 2.5], 'eski değerler korunur');
       assert(so3.set('gradeEmaMax', '12').ok && so3.get().gradeEmaMax === 12, '/ayar ile değişir');
       assert(so3.set('gradeVwapSigma', '1.2').ok && so3.get().gradeVwapSigma === 1.2);
-      assert(so3.set('gradeRsi1h', '70').ok, 'eski anahtar /ayar ile hâlâ değişir (menüde değil)'); }
+      assert(so3.set('gradeRsi1h', '70').ok, 'eski anahtar /ayar ile hâlâ değişir (menüde değil)');
+      // EMA21 bandı: alt > üst reddedilir, değer değişmez; eşitlik serbest
+      { const r1 = so3.set('gradeEmaMin', '13'); assert(!r1.ok && /büyük olamaz/.test(r1.error) && so3.get().gradeEmaMin === 6, 'min > max reddedildi: ' + r1.error);
+        const r2 = so3.set('gradeEmaMax', '5'); assert(!r2.ok && /küçük olamaz/.test(r2.error) && so3.get().gradeEmaMax === 12, 'max < min reddedildi: ' + r2.error);
+        assert(so3.set('gradeEmaMin', '12').ok && so3.set('gradeEmaMax', '12').ok, 'min = max serbest');
+        assert(!so3.bump('gradeEmaMin', 1).ok && so3.get().gradeEmaMin === 12, '+ butonu da sınırı aşamaz');
+        assert(so3.bump('gradeEmaMax', 1).ok && so3.get().gradeEmaMax === 12.5); } }
     // (f) kart Detay: derece bölümü yeni 3 şartı gösterir; 1s/4s, ATR, MACD, Stoch, kaçak pompa satırı yok
     { const { formatCard, toPlain } = require(`${REPO}/src/infoCard`);
       const mk = o => ({ ...all3, rsiOk: true, ok: true, hits: 3, price: 1, levels: [], windows: [60, 15], macd: {}, check: { score: 1, total: 8, items: [] },
