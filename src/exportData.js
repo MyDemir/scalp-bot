@@ -43,11 +43,13 @@ const BYPASS_COLS = ['snapOk', 'snapFails', 'filterBypass', 'bypassBy'];
 const SETUP_COLS = ['setup', 'setupS', 'setupPump'];
 /** Kart anındaki v3 puanı (her kartta; kartlar.csv'nin en son kolonu, 25.11.2026; eski satırlarda boş). setupS yalnız kurulum kartı, v3S her kart */
 const V3_COLS = ['v3S'];
+/** Derece v3 kayıt alanları (gradeVer 3, 01.12.2026; kartlar.csv'nin EN SONU, V3_COLS'tan sonra — mevcut kolonların sırası değişmez; eski satırlarda boş) */
+const GRADE3_COLS = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
 /** Kart istatistiği → düz CSV satırı: mevcut kolonlar eski sırada, filtre dışı 4 kolon, ardından derece alanları en sonda (16 kolon) */
 function cardRow(r, partialFirst = false) {
   const { bursts, text, kind, done, ...rest } = r;
   const g = {};
-  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
+  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
   // eski sıra korunur: haftalıkta partial, time'dan önce; /disaaktar'da sonra
   if (!partialFirst) delete rest.partial;
   return { ...flatten({ ...rest, time: new Date(r.t).toISOString(), partial: r.partial ? 1 : 0 }), ...g };
@@ -58,8 +60,8 @@ function createColsAcc() {
   return {
     add(r) { for (const k of Object.keys(r)) set.add(k); },
     cols() { const s = new Set(set); for (const k of [...BYPASS_COLS, ...GRADE_COLS]) s.delete(k); return [...s, ...BYPASS_COLS, ...GRADE_COLS]; },
-    /** kartlar.csv başlığı: cols() + kurulum kolonları en sonda */
-    cardCols() { return [...this.cols().filter(k => !SETUP_COLS.includes(k) && !V3_COLS.includes(k)), ...SETUP_COLS, ...V3_COLS]; },
+    /** kartlar.csv başlığı: cols() + kurulum kolonları + derece v3 kolonları en sonda */
+    cardCols() { const tail = [...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]; return [...this.cols().filter(k => !tail.includes(k)), ...tail]; },
   };
 }
 /** Kolon birleşimi (ilk görülene göre); derece kolonları birleşimden çıkarılıp başlığın en sonuna sabit sırayla eklenir */

@@ -251,7 +251,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 24 ayar; gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 21 ayar (01.12.2026 derece v3: 🏅 Derece 8 → 5; eski v2 derece anahtarları gizli); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -259,16 +259,18 @@ const results = []; const ok = s => results.push('✅ ' + s);
       const n0 = tg.edits.length;
       tg.click(CHAT, USER, 'g:' + id);
       await waitFor(() => tg.edits.length > n0, 3000, 'bölüm ' + id);
-      nBtn += tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data)).length;
+      const bt = tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data));
+      nBtn += bt.length;
+      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'sepPct2'], 'derece v3 menüsü');
     }
-    assert.strictEqual(nBtn, 24, 'menüde 24 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 21, 'menüde 21 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
     tg.command(CHAT, USER, '/ayar');
     await waitFor(() => tg.sent.length >= bl + 2, 3000, '/ayar liste');
     const lst = tg.sent.slice(bl).find(m => m.text.includes('Tüm ayarlar'));
-    assert(lst && lst.text.length <= 4000 && lst.text.includes('chartFib') && lst.text.includes('flowK') && lst.text.includes('rsiMin') && !lst.text.includes('gradeBy') && !lst.text.includes('sepATR'), 'liste: ' + (lst && lst.text.length));
+    assert(lst && lst.text.length <= 4000 && lst.text.includes('chartFib') && lst.text.includes('flowK') && lst.text.includes('rsiMin') && lst.text.includes('gradeRsiShort') && lst.text.includes('gradeRsi1h') && !lst.text.includes('gradeBy') && !lst.text.includes('sepATR'), 'liste: ' + (lst && lst.text.length));
     assert(tg.sent.slice(bl).some(m => /yöneticisi olmalısın/.test(m.text)), 'üye /ayar listesini göremez (yetki aynı)');
     tg.command(CHAT, ADMIN, '/ayar flowK 7');
     await waitFor(() => bot.settings.get().flowK === 7, 3000, 'gizli ayar /ayar ile');

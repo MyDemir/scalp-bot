@@ -121,7 +121,9 @@ const A = run();
   assert(alone.length >= 1, 'test geçerli: tek başına kurulum kartı var');
   for (const b of base2.cards) {
     const x = on2.cards.find(c => c.t === b.t); assert(x, 'çok kartlı: mevcut kart eksilmedi');
-    assert.strictEqual(x.grade, b.grade); assert.deepStrictEqual(x.trig.setup ? x.news.slice(1) : x.news, b.news, 'yenilikler aynı (seri durumu değişmedi)');
+    // "⭐ Kurulum kartından … sonra" işareti tasarım gereği yalnız kurulum açıkken eklenir (afterSetup); diğer yenilikler aynı
+    const noAfter = n => n.filter(t => !t.startsWith('⭐ Kurulum kartından'));
+    assert.strictEqual(x.grade, b.grade); assert.deepStrictEqual(noAfter(x.trig.setup ? x.news.slice(1) : x.news), b.news, 'yenilikler aynı (seri durumu değişmedi)');
   }
   assert.strictEqual(on2.cards.length, base2.cards.length + alone.length);
   // doğrudan: hazır seride tek başına kurulum kartı tracker'ı seri içine almaz
@@ -354,7 +356,10 @@ const A = run();
   assert.strictEqual(by({ sym: 'NUSDT', t: 3 }).setup, 0); assert.strictEqual(by({ sym: 'NUSDT', t: 3 }).v3S, 3); assert.strictEqual(by({ sym: 'OUSDT', t: 1 }).v3S, null, 'eski satır v3S boş'); assert.strictEqual(by({ sym: 'OUSDT', t: 1 }).setup, null, 'eski satır boş');
   const { cardRow, cardColsOf, SETUP_COLS, V3_COLS, colsOf } = require(`${REPO}/src/exportData`);
   const cr = rows.map(r => cardRow(r)); const cols = cardColsOf(cr);
-  assert.deepStrictEqual(cols.slice(-4, -1), SETUP_COLS); assert.deepStrictEqual(cols.slice(-1), V3_COLS); assert.strictEqual(cols.indexOf('gradeVer'), cols.length - 5, 'derece kolonları hemen önce');
+  // 01.12.2026: derece v3 8 kolonu en sona eklendi; kurulum + v3S kolonları ve derece 16 kolonu sırası aynı (önlerinde)
+  const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
+  assert.deepStrictEqual(cols.slice(-8), G3C, 'derece v3 kolonları en sonda');
+  assert.deepStrictEqual(cols.slice(-12, -9), SETUP_COLS); assert.deepStrictEqual(cols.slice(-9, -8), V3_COLS); assert.strictEqual(cols.indexOf('gradeVer'), cols.length - 13, 'derece kolonları hemen önce');
   assert(!colsOf([{ a: 1 }]).includes('setup'), 'akis.csv (colsOf) kurulum kolonu almaz');
   st.close();
   const { createSettings } = require(`${REPO}/src/infoSettings`);

@@ -8,7 +8,14 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
-    // Derece (daire sayısı). 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m)
+    // Derece v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı canlı deneme): 1 + sağlanan şart, en fazla 4; yalnız kısa dilimler
+    //   (1s/4s RSI ve kaçak pompa tavanı dereceyi etkilemez; direnç yoksa en fazla gradeNoLevelMax aynen)
+    gradeRsiShort:  90,      // 3m, 5m VE 15m RSI ≥
+    gradeEmaMin:    6,       // 3m, 5m VE 15m EMA21 uzaklığı en az % …
+    gradeEmaMax:    10,      // … en fazla %
+    gradeVwapSigma: 1.5,     // günlük VWAP σ konumu ≥ (kartlar.csv vwapSigma)
+    // Aşağıdaki eski (v2) derece anahtarları v3 derecesini etkilemez; g_* / gradeV2 / gradeOld kaydı için tutulur.
+    // v2: 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m …)
     //   18–20.10 verisi (769 kart, 60 dk sonra aşağıda): 0 şart %14 · 1 → %28 · 2 → %61 · 3 → %72 (kontrol listesi skoru 3 → %47)
     gradeRsi1h:    80,
     gradeRsi15m:   85,

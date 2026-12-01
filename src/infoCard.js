@@ -102,7 +102,7 @@ function formatCard(card, s, opt = {}) {
     : T.sfp ? (T.sfp.type === 'wick' ? '⚠️ Sahte kırılım (fitil)' : '⚠️ Sahte kırılım')
       : snap.rsiOk ? `RSI ${s.rsiMin}+`
         : card.inSeries ? 'Seri sürüyor (şart dışı)' : T.setup ? null : `RSI ${s.rsiMin}+`;
-  // Daireler hep 🔴 (short olgunluğu); "RSI 85+" tetiği, kaçak pompa, 3m/5m RSI ≥ strongRsi ve 15 dk yön yazılmaz (Detay'da)
+  // Daireler hep 🔴 (short olgunluğu); "RSI 85+" tetiği, 3m/5m RSI ≥ strongRsi ve 15 dk yön yazılmaz (Detay'da)
   const plain = card.seq !== '–' && !T.sfp && snap.rsiOk;
   L.push(`🔔: ${[plain ? null : why, card.seq === '–' ? null : `Kart ${card.seq}`, T.setup && card.seq !== '–' ? '⭐ Kurulum' : null, T.afterSetup && card.seq !== '–' ? '⭐ Kurulum sonrası' : null, dip ? '⭐ Dirençte' : null].filter(Boolean).join(' · ')}`);
   // Üstte (🔔 altında) yalnız sahte kırılım / fiyat keşfi; hacimli mum ve ⚡ 1 dk hareket kartın altında (saatten önce)
@@ -129,19 +129,16 @@ function formatCard(card, s, opt = {}) {
     card.news.filter(n => !shownNews.has(n)).map(n => `• ${esc(n)}`));
 
   if (snap.grade > 0) {
+    // Derece v3: yalnız 3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ (1s/4s RSI dereceyi etkilemez)
     const gc = gradeConds(snap, s), m = b => (b ? '✅' : '▫️');
-    const raw = Math.min(4, 1 + gc.sep + gc.h1 + gc.r15 + gc.atr + gc.macd + gc.stoch + gc.rsi3hi);
-    const cap = raw > snap.grade ? (gc.runaway ? 'kaçak pompa' : !snap.level && !T.sfp ? 'direnç yok' : null) : null;
-    const sp = snap.sepPct || {};
+    const raw = Math.min(4, 1 + gc.rsiShort + gc.emaBand + gc.vwap);
+    const cap = raw > snap.grade && !snap.level && !T.sfp ? 'direnç yok' : null;
+    const sp = snap.sepPct || {}, rs = snap.rsi || {}, vp = snap.vwap?.pos;
+    const tfs = ['3m', '5m', '15m'], dk = tf => tf.replace('m', 'dk');
     sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}${cap ? ` · ${cap} → en fazla ${snap.grade}` : ''}`, [
-      `${m(gc.sep)} EMA21 ayrışma: 3dk ${ps(sp['3m'], 1)} · 5dk ${ps(sp['5m'], 1)} (≥ %${s.sepPct2 ?? 3})`,
-      `${m(gc.h1)} 1s RSI ${f1(snap.conf?.h1)} (${s.gradeRsi1h ?? 80}–${s.gradeRsi1hMax ?? 88})`,
-      `${m(gc.r15)} 15dk RSI ${f1(snap.rsi?.['15m']?.v)} (≥ ${s.gradeRsi15m ?? 85})`,
-      `${m(gc.atr)} 5dk ATR ${pa(snap.atr5Pct)} (≥ %${s.gradeAtr5Pct ?? 1.2})`,
-      s.gradeMacd5m !== false ? `${m(gc.macd)} 5dk MACD zayıflıyor: ${snap.macd?.['5m']?.text ?? '—'}` : null,
-      s.gradeStoch5m !== false ? `${m(gc.stoch)} 5dk Stoch RSI aşağı kesişim: K ${f1(snap.stoch?.k)} · D ${f1(snap.stoch?.d)}` : null,
-      (s.gradeRsi3m ?? 90) > 0 ? `${m(gc.rsi3hi)} 3dk RSI ${f1(snap.rsi?.['3m']?.v)} (≥ ${s.gradeRsi3m ?? 90})` : null,
-      gc.runaway ? `🚀 Kaçak pompa: 1s RSI ${f1(snap.conf?.h1)} · 4s RSI ${f1(snap.conf?.h4)} — bu durumda tepe çoğu zaman sürdü` : null,
+      `${m(gc.rsiShort)} RSI 3/5/15dk ≥ ${s.gradeRsiShort ?? 90}: ${tfs.map(tf => `${dk(tf)} ${f1(rs[tf]?.v)}`).join(' · ')}`,
+      `${m(gc.emaBand)} EMA21 uzaklık %${s.gradeEmaMin ?? 6}–${s.gradeEmaMax ?? 10}: ${tfs.map(tf => `${dk(tf)} ${Number.isFinite(sp[tf]) ? ps(sp[tf], 1) : '—'}`).join(' · ')}`,
+      `${m(gc.vwap)} Günlük VWAP ≥ ${s.gradeVwapSigma ?? 1.5}σ: ${Number.isFinite(vp) ? `${vp >= 0 ? '+' : '−'}${Math.abs(vp).toFixed(2)}σ` : '—'}`,
     ]);
   }
 
