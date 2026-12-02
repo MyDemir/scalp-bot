@@ -98,6 +98,17 @@ const pr = st.purgeBefore(now - 2 * DAY + 3 * MIN);
 assert.strictEqual(pr.paths, 4, 'silinen yol: PART + P0..P2');
 assert.strictEqual(await st.forEachPath({}, () => {}), 4, 'kalan yol');
 ok('purgeBefore paths tablosunu da siler (4 silindi, 4 kaldı)');
-R.forEach(l => console.log(l));
 st.close();
+// Yeniden başlatma: 60 dk penceresi dolmuş yarım kart eksik sayılmaz, dolmamış eksik sayılır
+{ const Database = require('better-sqlite3'); const db = new Database(dir + '/cards.db');
+  db.prepare("INSERT INTO cards (id, kind, symbol, t, seq, price, data, done, close60) VALUES ('R60','card','AUSDT',?,1,1,'{}',0,-1.2)").run(now);
+  db.prepare("INSERT INTO cards (id, kind, symbol, t, seq, price, data, done) VALUES ('R30','card','BUSDT',?,1,1,'{}',0)").run(now);
+  db.close();
+  const st2 = createCardStore({ file: dir + '/cards.db', logger: { log() {}, error: x => { throw new Error(x); } } }); st2.close();
+  const db2 = new Database(dir + '/cards.db');
+  const rr = Object.fromEntries(db2.prepare("SELECT id, done, partial FROM cards WHERE id IN ('R60','R30')").all().map(r => [r.id, r]));
+  db2.close();
+  assert.deepStrictEqual([rr.R60.done, rr.R60.partial, rr.R30.done, rr.R30.partial], [1, 0, 1, 1]);
+  ok('Yeniden başlatma: 60 dk dolmuş yarım kart eksik değil, dolmamış kart eksik'); }
+R.forEach(l => console.log(l));
 })().catch(err => { console.error(err); process.exit(1); });

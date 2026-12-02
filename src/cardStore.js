@@ -105,7 +105,8 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     }
     // ⭐ v3 B kurulum kartı (25.11.2026): tablonun sonuna; eski satırlarda boş
     for (const [c, type] of SETUP_COLS_DB) if (!ccols.has(c)) db.exec(`ALTER TABLE cards ADD COLUMN ${c} ${type}`);
-    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = 1 WHERE done = 0').run().changes : 0;
+    // Açılışta yarım takipler kapanır; 60 dk penceresi dolmuşsa (takip artık 60 dk) eksik sayılmaz
+    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = CASE WHEN close60 IS NULL THEN 1 ELSE 0 END WHERE done = 0').run().changes : 0;
     if (n) logger.log(`[GEÇMİŞ] Yeniden başlatma: ${n} yarım takip "eksik" olarak kapatıldı`);
   } catch (err) {
     logger.error(`[GEÇMİŞ] ${file} açılamadı (${err.message}) — kart geçmişi KAPALI, bot çalışmaya devam ediyor`);
