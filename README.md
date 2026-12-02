@@ -150,7 +150,11 @@ başlatmamış kullanıcıda buton botla özel sohbeti açar (bir kez **Başlat*
 - 📈 **Momentum** — son 15 dk yön (▲/▼), 🔥 3dk/5dk RSI ≥ 95, MACD 3/5/15dk, 5dk Stoch RSI, negatif tepe sayısı, 3dk EMA21 durumu
   (izliyor / koptu / serbest), günlük VWAP uzaklığı
 - 🎯 **Direnç ve hedef** — direnç, kaç kez denendiği, çakışma, bölge / trend çizgisi / Fib bacağı, fiyat keşfinde kırılan seviye,
-  sonraki direnç ve Fib uzantı, üstteki dirençler, 📏 hedef (3dk/5dk EMA21)
+  sonraki direnç ve Fib uzantı, 🧱 majör direnç (eski destek), üstteki dirençler, 📏 hedef (3dk/5dk EMA21).
+  **🧱 Majör direnç (eski destek)**: fiyatın üstünde (en fazla %50) kalan, haftalık ya da günlük pivot diplerinde **en az 2 kez destek
+  olmuş** bölgelerin en yakını — destek iken aşağı kırılıp dirence dönmüş bölge. Bölge aralığı, uzaklık, haftalık/günlük, kaç kez
+  destek/direnç olduğu ve son temas tarihi yazılır; biçim: `🧱 Majör direnç (eski destek): <alt>–<üst> (%<fiyattan uzaklık> yukarıda) · haftalık|günlük ·
+  <n> kez destek · <m> kez direnç · son temas <gg.aa.yy>`. Yalnız bilgidir: kart oluşumu ve dereceye girmez; aynı bölge "Üstteki dirençler"de tekrar yazılmaz
 - 📊 **Hacim ve alış–satış** — 15 dk / 1 saat / 4 saat / 24 saat: USDT hacim · normaline oranı (15 dk ve 1 saat için son 24 saat,
   4 ve 24 saat için son 7 gün ortalaması) · alış % / satış % (taker) · net (alış − satış $) · hacimli mum sayısı (1 saat) ·
   `Bugün 1 dk ≥ %2: ▲ 5 · ▼ 3 · fark +2`; kartı 1 dk hareket doğurduysa onun ayrıntısı
