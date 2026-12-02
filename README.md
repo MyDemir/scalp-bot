@@ -153,7 +153,8 @@ başlatmamış kullanıcıda buton botla özel sohbeti açar (bir kez **Başlat*
   sonraki direnç ve Fib uzantı, 🧱 majör direnç (eski destek), üstteki dirençler, 📏 hedef (3dk/5dk EMA21).
   **🧱 Majör direnç (eski destek)**: fiyatın üstünde (en fazla %50) kalan, haftalık ya da günlük pivot diplerinde **en az 2 kez destek
   olmuş** bölgelerin en yakını — destek iken aşağı kırılıp dirence dönmüş bölge. Bölge aralığı, uzaklık, haftalık/günlük, kaç kez
-  destek/direnç olduğu ve son temas tarihi yazılır; biçim: `🧱 Majör direnç (eski destek): <alt>–<üst> (%<fiyattan uzaklık> yukarıda) · haftalık|günlük ·
+  destek/direnç olduğu ve son temas tarihi yazılır. Aynı bölge kart grafiğinin sağ üst listesinde ilk satırda sarı
+  **★ Majör direnç (eski destek)** notu olarak da yazılır (⭐ emojisi grafik yazı tipinde olmadığı için ★). %50 sınırı fiyattan ölçülür; biçim: `🧱 Majör direnç (eski destek): <alt>–<üst> (%<fiyattan uzaklık> yukarıda) · haftalık|günlük ·
   <n> kez destek · <m> kez direnç · son temas <gg.aa.yy>`. Yalnız bilgidir: kart oluşumu ve dereceye girmez; aynı bölge "Üstteki dirençler"de tekrar yazılmaz
 - 📊 **Hacim ve alış–satış** — 15 dk / 1 saat / 4 saat / 24 saat: USDT hacim · normaline oranı (15 dk ve 1 saat için son 24 saat,
   4 ve 24 saat için son 7 gün ortalaması) · alış % / satış % (taker) · net (alış − satış $) · hacimli mum sayısı (1 saat) ·

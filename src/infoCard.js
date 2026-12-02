@@ -42,6 +42,7 @@ const ps = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? 
 const updown = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${pa(v, d)} ${v >= 0 ? 'yukarıda' : 'aşağıda'}`);
 
 const { circles, gradeConds } = require('./infoEngine');
+const { majorFlipZone } = require('./levels');
 
 function levelLine(snap, s) {
   const lv = snap.level;
@@ -168,9 +169,7 @@ function formatCard(card, s, opt = {}) {
   const shownLvKey = lvd ? `${lvd.name}@${lvd.value}` : null;
   // Majör direnç: fiyatın üstündeki, en az 2 kez destek (pivot dip) olmuş haftalık/günlük bölge — destekten dirence dönmüş;
   // en yakını. Yalnız bilgi satırı, derece ve kart oluşumuna girmez. Gösterilen direnç aynı bölgeyse tekrar yazılmaz.
-  const major = (snap.levels || [])
-    .filter(l => l.kind === 'zone' && l.zoneInfo && l.zoneInfo.loN >= 2 && l.value > card.price && Math.abs(l.dist) <= 50 && `${l.name}@${l.value}` !== shownLvKey)
-    .sort((a, b) => a.value - b.value || (b.zoneInfo.weekly ? 1 : 0) - (a.zoneInfo.weekly ? 1 : 0))[0] || null;
+  const major = majorFlipZone(snap.levels, card.price, { exclude: lvd });
   const majorKey = major ? `${major.name}@${major.value}` : null;
   const others = (snap.levels || [])
     .filter(l => l.value > card.price && l.kind !== 'fib' && l.kind !== 'swing' && `${l.name}@${l.value}` !== shownLvKey && `${l.name}@${l.value}` !== majorKey && Math.abs(l.dist) <= 50)
