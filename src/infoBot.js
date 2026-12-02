@@ -20,6 +20,7 @@ const { createEnricher, createLiqStream } = require('./marketData');
 const { emaTrend } = require('./peakFeatures');
 const ta = require('./ta');
 const { createWeeklyJob } = require('./weeklyReport');
+const { runInWorker } = require('./reportRunner');
 const path = require('path');
 const fs = require('fs');
 const { monitorEventLoopDelay } = require('perf_hooks');
@@ -806,7 +807,11 @@ async function main() {
       getFuturesSymbols: () => binance.getTradableSymbols(cfg.autoFilter.excludeBaseAssets, { tradfi: false }), getSettings: () => settings.get() });
   }
   await telegram.start();
-  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock, chartFor: (sym, level, levels = []) => {
+  // Ağır raporlar (haftalık, /haftalik, /disaaktar) ayrı, bellek sınırlı alt süreçte (src/reportRunner.js): rapor OOM olursa bot yaşar
+  const weeklyInWorker = opts => runInWorker('weekly', opts);
+  const exportsInWorker = (days, now, opts = {}) => runInWorker('export', { days, now, base: opts.base, flow: Boolean(flow && flow.enabled()) });
+  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock,
+    buildWeekly: weeklyInWorker, buildExports: exportsInWorker, chartFor: (sym, level, levels = []) => {
     const sr = series.get(sym), s0 = settings.get();
     if (!sr || !s0.chart) return null;
     return chartOf(sr, s0, level, levels, 'Anlık');
@@ -840,6 +845,7 @@ async function main() {
         return true;
       },
       purge: cutoff => store.purgeBefore(cutoff),
+      build: weeklyInWorker,                         // alt süreçte üretilir; purge ve durum kaydı burada, aynı sırayla
     });
     setInterval(() => { if (heavyLock.busy()) return; heavyLock.run(() => weekly.tick()).catch(err => console.error('[HAFTALIK]', err?.message || err)); }, 30_000);
   }

@@ -51,7 +51,9 @@ function createHeavyLock({ blocked = () => false } = {}) {
   };
 }
 
-function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null }) {
+// buildWeekly(opts) / buildExports(days, now, opts): /haftalik ve /disaaktar üreticisi (infoBot: alt süreçte, src/reportRunner.js);
+// verilmezse bu süreçte yerel çağrı (testler)
+function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, buildExports: buildExportsFn = null }) {
   const defs = settings.defs;
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
@@ -449,7 +451,7 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
       if (!store || !store.enabled()) return 'Kart geçmişi kapalı (veritabanı açılamadı).';
       const days = Math.max(1, Math.min(90, Number(String(args).trim()) || 30));
       const uid = msg.from?.id;
-      const { files, counts, cleanup } = await buildExports(store, days, Date.now(), { base: `veri-son${days}gun`, flow: typeof flow === 'function' ? flow() : flow });
+      const { files, counts, cleanup } = await (buildExportsFn ? buildExportsFn(days, Date.now(), { base: `veri-son${days}gun` }) : buildExports(store, days, Date.now(), { base: `veri-son${days}gun`, flow: typeof flow === 'function' ? flow() : flow }));
       try {
       for (const [k, f] of files.entries()) {
         const ok = await telegram.sendDocumentPrivate(uid, f.name, f.buf, k === 0 ? `📤 son ${days} gün · tepeler ${counts.tepeler} · kartlar ${counts.kartlar} · temaslar ${counts.temaslar} · yollar ${counts.yollar ?? 0} · akış ${counts.akis ?? 0} satır (zip içinde CSV)` : null, f.type);
@@ -464,7 +466,8 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
 
     haftalik: adminOnly((args, msg) => heavy(async () => {
       if (!store || !store.enabled()) return 'Kart geçmişi kapalı (veritabanı açılamadı).';
-      const w = await buildWeekly(store, { s: settings.get(), E: { ...require('./eventLog').DEFAULTS, ...(cfgAll.events || {}) } });
+      const wOpts = { s: settings.get(), E: { ...require('./eventLog').DEFAULTS, ...(cfgAll.events || {}) } };
+      const w = await (buildWeeklyFn ? buildWeeklyFn({ now: Date.now(), ...wOpts }) : buildWeekly(store, wOpts));
       try {
       for (const [k, f] of w.files.entries()) {
         const ok = await telegram.sendDocumentPrivate(msg.from?.id, f.name, f.buf, k === 0 ? `📦 Ön izleme · ${w.label} · ${w.counts.cards} kart · ${w.counts.peaks} tepe adayı (${w.counts.drops} düştü) · ${w.counts.touches} temas (silinmedi)` : null, f.type);

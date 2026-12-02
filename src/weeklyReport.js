@@ -21,6 +21,9 @@
  *   Sigorta  : build başlamadan attempts+1 yazılır (çökme/OOM'da sayaç kalır); gönderim+silme sonrası sıfırlanır.
  *              Aynı slot için attempts >= 3 ise otomatik deneme durur (veri silinmez, Telegram mesajı yok).
  *              attemptVer = imaj sürümü (FLY_IMAGE_REF): sürüm değişince (yeni deploy) sayaç 0 sayılır, rapor yeniden denenir.
+ *   Alt süreç: infoBot raporu src/reportWorker.js'te (bellek sınırlı, kısa ömürlü) üretir; o süreç ölürse bot yaşar, hata
+ *              normal yoldan döner (sayaç geri alınır, 10 dk sonra tekrar). Aynı slotta art arda 3 alt süreç hatasında
+ *              (state.workerFail) otomatik deneme durur. Silme (purge) ve durum kaydı ana süreçte, aynı sırayla.
  */
 
 const fs = require('fs');
@@ -163,8 +166,9 @@ function zipEntryRaw(files, name) {
  * @param {object} store  cardStore
  * @returns {Promise<{label, md (tembel: istenince açılır), files:{name, type, buf}[], counts, cutoff, from, dips, stouches, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
  */
+// opts.dir: zip'lerin yazılacağı klasör (alt süreç: ana sürecin açtığı geçici klasör); verilmezse kendi mkdtemp klasörü
 async function buildWeekly(store, opts = {}) {
-  const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? ZIP_MAX_BYTES });
+  const zip = createZipSet(`veri-${weekLabel(opts.cutoff ?? ((opts.now ?? Date.now()) - LAG_MS))}`, { maxBytes: opts.maxZipBytes ?? ZIP_MAX_BYTES, dir: opts.dir || null });
   try {
     const w = await buildWeeklyInner(store, opts, zip);
     w.cleanup = () => zip.cleanup();                   // çağıran finally içinde çağırır (geçici zip dosyaları)
@@ -339,9 +343,13 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
 
 /**
  * Zamanlayıcı. send(files, caption) → Promise<boolean> (hepsi gittiyse true). purge(cutoff) veritabanını temizler.
+ * build(opts) → buildWeekly ile aynı sonuç (varsayılan: bu süreçte buildWeekly(store, opts); infoBot: alt süreçte, src/reportRunner.js).
+ *   build hatası err.worker === true ise (alt süreç öldü / zaman aşımı / alt süreçte hata) aynı slot için art arda sayılır
+ *   (state.workerFail = { slot, ver, n }); n >= maxAttempts olunca otomatik deneme durur. Başarılı build sayacı siler.
  * @returns {{tick(now?): Promise<string|null>, state}}
  */
-function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3, version = process.env.FLY_IMAGE_REF || '' }) {
+function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3, version = process.env.FLY_IMAGE_REF || '', build = null }) {
+  const doBuild = build || (opts => buildWeekly(store, opts));
   let state = null;
   let retryAt = 0, running = false, warned = false;
   const load = (now = Date.now()) => {
@@ -362,8 +370,10 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
     if (!canRun()) return null;                                          // tohumlama / başka ağır rapor sürüyor: sonra tekrar
     // Yeni imaj (deploy) = düzeltilmiş kod olabilir: başka sürümde yarıda kalan denemeler sayılmaz, rapor kendiliğinden yeniden denenir
     const prev = state.attemptSlot === slot && (state.attemptVer || '') === version ? (Number(state.attempts) || 0) : 0;
-    if (prev >= maxAttempts) {
-      if (!warned) { warned = true; logger.error(`[HAFTALIK] ${new Date(slot).toISOString()} raporu ${prev} kez yarıda kaldı, otomatik deneme durdu; veri silinmedi`); }
+    // Alt süreç hatası (rapor süreci öldü / zaman aşımı): bot yaşar, ama aynı slotta art arda maxAttempts kez olursa durulur
+    const wf = state.workerFail && state.workerFail.slot === slot && (state.workerFail.ver || '') === version ? (Number(state.workerFail.n) || 0) : 0;
+    if (prev >= maxAttempts || wf >= maxAttempts) {
+      if (!warned) { warned = true; logger.error(`[HAFTALIK] ${new Date(slot).toISOString()} raporu ${Math.max(prev, wf)} kez yarıda kaldı, otomatik deneme durdu; veri silinmedi`); }
       return null;
     }
     // Sayaç yalnız SÜREÇ ÖLÜMÜNÜ sayar: gönderim hatası ya da build istisnası (süreç yaşıyor) sayacı geri alır, 10 dk'lık yeniden deneme sürer
@@ -372,15 +382,17 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
     let w = null;
     try {
       state.attemptSlot = slot; state.attempts = prev + 1; state.attemptVer = version; save();         // build ÖNCE yazılır: süreç ölürse (OOM) sayaç kalır
-      w = await buildWeekly(store, { now, s: getSettings(), E });
+      w = await doBuild({ now, s: getSettings(), E });
+      if (state.workerFail) { delete state.workerFail; save(); }                                           // art arda sayılır: başarılı build sıfırlar
       const caption = `📦 <b>Haftalık istatistik</b> · ${w.label}\n${w.counts.cards} kart · ${w.counts.drops} düşüş · ${w.counts.touches} seviye teması`;
       const ok = await send(w.files, caption);
       if (!ok) { rollback(); retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
       purge(w.cutoff);
-      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; delete state.attemptVer; save();
+      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; delete state.attemptVer; delete state.workerFail; save();
       logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
       return 'sent';
     } catch (err) {
+      if (err && err.worker) state.workerFail = { slot, ver: version, n: wf + 1 };                        // rollback'in save()'i ile birlikte yazılır
       rollback();
       retryAt = now + 10 * MIN;
       logger.error(`[HAFTALIK] hata: ${err?.stack || err}`);
