@@ -7,6 +7,7 @@
 const { formatCard, summaryText, esc, px, pct, dayTime } = require('./infoCard');
 const { evaluate, circles } = require('./infoEngine');
 const { coinDiag } = require('./coinDiag');
+const ta = require('./ta');
 const { classTable, nLabel, median, touchText } = require('./infoStats');
 const { rowToStat } = require('./cardStore');
 const { dropText, teyitText, createTeyitAcc, slimDrop } = require('./eventLog');
@@ -319,6 +320,7 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
         news: [`Anlık durum (kart değil) · şart: ${snap.ok ? 'sağlanıyor ✅' : `sağlanmıyor (${snap.fails.join(', ')})`}`],
         tags: [`#${sym}`], followed: settings.isFollowed(sym),
       };
+      try { card.rsi1d = ta.rsiLast(sr.col('1d', 'c', true), s.rsiPeriod); } catch { card.rsi1d = null; }   // ⚠️ aşırı alım satırı (yalnız /coin)
       const out = formatCard(card, s, { now: Date.now() });
       details?.set(card.id, out.details);
       const photo = chartFor ? chartFor(sym, snap.level, snap.levels || []) : null;

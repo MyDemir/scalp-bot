@@ -50,6 +50,14 @@ function levelLine(snap, s) {
 }
 
 const TF_TR = { '3m': '3dk', '5m': '5dk', '15m': '15dk' };
+// /coin anlık durumu: 15dk · 1s · 4s · 1g RSI'den OB_RSI üstünde olanlar (yalnız bilgi; kart, derece ve şart değişmez)
+const OB_RSI = 90;
+function overboughtLine(sn, rsi1d) {
+  const xs = [['15dk', sn.rsi?.['15m']?.v], ['1s', sn.conf?.h1], ['4s', sn.conf?.h4], ['1g', rsi1d]]
+    .filter(([, v]) => Number.isFinite(v) && v > OB_RSI);
+  return xs.length ? `⚠️ Aşırı alım (RSI > ${OB_RSI}): ${xs.map(([k, v]) => `${k} ${r1(v)}`).join(' · ')}` : null;
+}
+
 function rsiLines(sn) {
   return [
     ...['3m', '5m', '15m'].map(tf => `RSI ${TF_TR[tf]}: ${r1(sn.rsi[tf].v)}`),
@@ -110,6 +118,7 @@ function formatCard(card, s, opt = {}) {
   for (const n of special.slice(0, 2)) L.push(esc(n.replace(/^⚠️ Sahte kırılım(?: \(fitil\))?: /, '')));
   const volLines = card.news.filter(n => /^(⚡|🟢|🔴|⚪)/.test(n)).slice(0, 2);
   L.push(...rsiLines(snap));
+  if (card.seq === '–') { const ob = overboughtLine(snap, card.rsi1d); if (ob) L.push(ob); }
   L.push('');
   L.push(levelLine({ level: shownLv, discovery: snap.discovery }, s));
   L.push(`Fiyat: ${px(card.price)}`);
@@ -277,4 +286,4 @@ function toPlain(html) {
     .replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-module.exports = { formatCard, summaryText, toPlain, esc, hhmm, dayTime, px, pct, usd, cardKeyboard };
+module.exports = { overboughtLine, OB_RSI, formatCard, summaryText, toPlain, esc, hhmm, dayTime, px, pct, usd, cardKeyboard };
