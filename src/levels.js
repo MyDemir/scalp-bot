@@ -235,4 +235,18 @@ function annotateTouches(levels, { h4, d1 } = {}, o = {}) {
   return levels;
 }
 
-module.exports = { countTouches, countTouchesDir, annotateTouches, toWeekly, weeklyZones, roundPx, calcMajorResistance, calcLevelSet, impulseLeg, majorLeg, dailyZones, dailyTrendline, swingHighs, calcExtraLevels, fibExtensions, FIB_RET, FIB_EXT };
+/**
+ * Majör direnç (eski destek): fiyatın üstünde, fiyattan en fazla `maxPct` % uzakta, pivot diplerinde ≥ 2 kez destek olmuş
+ * (zoneInfo.loN ≥ 2) haftalık/günlük bölgelerin en yakını — destekken aşağı kırılıp dirence dönmüş bölge. Aynı değerde
+ * haftalık önce. Yalnız bilgi (kart Detay satırı + grafik notu); kart oluşumu ve dereceye girmez.
+ * @returns {object|null} seviye (zoneInfo ile)
+ */
+function majorFlipZone(levels, price, { maxPct = 50, exclude = null } = {}) {
+  if (!(price > 0)) return null;
+  return (levels || [])
+    .filter(l => l && l.kind === 'zone' && l.zoneInfo && l.zoneInfo.loN >= 2 && l.value > price
+      && (l.value - price) / price * 100 <= maxPct && !(exclude && l.name === exclude.name && l.value === exclude.value))
+    .sort((a, b) => a.value - b.value || (b.zoneInfo.weekly ? 1 : 0) - (a.zoneInfo.weekly ? 1 : 0))[0] || null;
+}
+
+module.exports = { majorFlipZone, countTouches, countTouchesDir, annotateTouches, toWeekly, weeklyZones, roundPx, calcMajorResistance, calcLevelSet, impulseLeg, majorLeg, dailyZones, dailyTrendline, swingHighs, calcExtraLevels, fibExtensions, FIB_RET, FIB_EXT };

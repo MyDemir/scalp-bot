@@ -1,6 +1,6 @@
 'use strict';
 
-const { impulseLeg } = require('./levels');
+const { impulseLeg, majorFlipZone } = require('./levels');
 
 /**
  * Kart grafiği (PNG) — 5m mumlar + Ichimoku BULUTU (KivancOzbilgic "ICHIMOKU Kinko Hyo by KIVANC" parametreleri;
@@ -42,7 +42,7 @@ const C = {
   up: '#26a69a', down: '#ef5350',
   tenkan: '#ff4d4d', kijun: '#3d8bff', chikou: '#dda0dd', spanA: '#2ecc71', spanB: '#a855f7',
   cloudUp: 'rgba(46,204,113,0.20)', cloudDn: 'rgba(239,83,80,0.18)',
-  level: '#f5a623', levelOther: '#7d8796', levelStrong: '#d9e1ea',
+  level: '#f5a623', major: '#ffd54a', levelOther: '#7d8796', levelStrong: '#d9e1ea',
   ema3: '#f2f4f7', ema5: '#ffd166',
 };
 
@@ -290,8 +290,13 @@ function renderChart({ symbol, candles, level = null, levels = [], overlays = []
     const seenLabel = new Set();
     const firstOfLabel = edge.filter(e => e.value > last).sort((a, b) => a.value - b.value)
       .filter(e => { if (e.main) { seenLabel.add(e.label); return true; } if (seenLabel.has(e.label)) return false; seenLabel.add(e.label); return true; });
-    const ups = firstOfLabel.sort((a, b) => rankOf(a) - rankOf(b) || a.value - b.value).slice(0, 5).sort((a, b) => a.value - b.value);
-    const reservedBottom = ups.length ? top + 16 + (ups.length - 1) * 17 + 4 : top - 20;
+    // ★ Majör direnç (eski destek) notu (⭐ emoji grafik yazı tipinde yok): sağ üst listenin ilk satırı (kart Detay'ındaki 🧱 satırıyla aynı seçim —
+    // levels.majorFlipZone); aynı bölge listede tekrar yazılmaz
+    const major = majorFlipZone(levels, last, { exclude: level });
+    const ups = firstOfLabel.filter(e => !(major && e.label === major.name && e.value === major.value))
+      .sort((a, b) => rankOf(a) - rankOf(b) || a.value - b.value).slice(0, 5).sort((a, b) => a.value - b.value);
+    const noteRows = major ? 1 : 0;
+    const reservedBottom = ups.length + noteRows ? top + 16 + (ups.length + noteRows - 1) * 17 + 4 : top - 20;
     // Diğer seviyeler (gri, ince) — etiket sağda; yakın seviyelerin etiketleri üst üste binmesin diye kaydırılır
     // (çizgi gerçek yerinde kalır, yalnız yazı kayar)
     {
@@ -341,9 +346,18 @@ function renderChart({ symbol, candles, level = null, levels = [], overlays = []
     // Sağ üst liste: ↑ ad değer (+%uzaklık · N temas), alt alta
     {
       g.font = '13px ChartSans'; g.textAlign = 'right';
+      if (major) {
+        const z = major.zoneInfo;
+        const txt = `★ Majör direnç (eski destek) ${fmtPx(z.lo)}–${fmtPx(z.hi)} (+%${((z.lo - last) / last * 100).toFixed(1)} · ${z.loN} kez destek)`;
+        const y = top + 16; g.font = '13px ChartSansBold';
+        const tw = g.measureText(txt).width;
+        g.fillStyle = 'rgba(15,20,27,0.85)'; g.fillRect(padL + plotW - tw - 10, y - 13, tw + 8, 16);
+        g.fillStyle = C.major; g.fillText(txt, padL + plotW - 6, y);
+        g.font = '13px ChartSans';
+      }
       ups.forEach((e, i) => {
         const txt = `↑ ${e.star ? '★ ' : ''}${e.label} ${fmtPx(e.value)} (+%${((e.value - last) / last * 100).toFixed(1)}${e.touches != null ? ` · ${e.touches} temas` : ''})`;
-        const y = top + 16 + i * 17, tw = g.measureText(txt).width;
+        const y = top + 16 + (i + noteRows) * 17, tw = g.measureText(txt).width;
         g.fillStyle = 'rgba(15,20,27,0.85)'; g.fillRect(padL + plotW - tw - 10, y - 13, tw + 8, 16);
         g.fillStyle = e.color; g.fillText(txt, padL + plotW - 6, y);
       });
