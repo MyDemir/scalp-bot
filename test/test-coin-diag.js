@@ -113,5 +113,19 @@ let okRes;
   ok(`Çıktı ${html.length} karakter (≤ 3900), dış metin kaçışlı, etiketler dengeli`);
 }
 
+// (vi) ⚠️ aşırı alım satırı: yalnız /coin anlık durumu (seq '–'), 15dk/1s/4s/1g RSI > 90
+{
+  const { overboughtLine, formatCard } = require(`${REPO}/src/infoCard`);
+  const sn = { rsi: { '15m': { v: 93.7 } }, conf: { h1: 97.7, h4: 90 } };
+  assert.strictEqual(overboughtLine(sn, 91.24), '⚠️ Aşırı alım (RSI > 90): 15dk 93.7 · 1s 97.7 · 1g 91.2');
+  assert.strictEqual(overboughtLine({ rsi: { '15m': { v: 80 } }, conf: { h1: 85, h4: NaN } }, null), null);
+  const snap = { ...eng.evaluate(pumped.S, sOk, {}, true) };
+  snap.rsi = { ...snap.rsi, '15m': { v: 95, live: false } };
+  const mk = seq => formatCard({ id: 'x', symbol: 'PUMPUSDT', seq, t: pumped.now, price: snap.price, snap, news: [], tags: [], trig: {}, rsi1d: 92 }, sOk, { now: pumped.now }).text;
+  assert(/⚠️ Aşırı alım \(RSI > 90\): 15dk 95\.0[^\n]*1g 92\.0/.test(mk('–')), mk('–'));
+  assert(!/Aşırı alım/.test(mk(3)), 'RSI kartında satır olmamalı');
+  ok('Aşırı alım satırı: 15dk/1s/4s/1g RSI > 90 listelenir, yalnız /coin anlık durumunda (kartta yok)');
+}
+
 console.log(R.join('\n'));
 console.log('\n--- ÖRNEK ÇIKTI (seri aktif, derece ≤ serideki en yüksek) ---\n' + okRes.html);
