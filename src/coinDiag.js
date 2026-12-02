@@ -89,8 +89,11 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
     if (i >= 1) move1 = movePct(d.c[i - 1], d.t[i - 1], { t: d.t[i], o: d.o[i], c: d.c[i] });
   } catch { /* yok */ }
 
+  let moveBypass = null;   // şart tutmasa da step() `move && snap.rsiOk` iken ⚡ kartı çıkarır
   if (!snap.ok) {
-    blockers.push(`şart: ${(snap.fails || []).map(f => (f === 'rsi' ? `RSI (${snap.hits}/3 < ${minTFs})` : f)).join(', ')}`);
+    const failTxt = `şart: ${(snap.fails || []).map(f => (f === 'rsi' ? `RSI (${snap.hits}/3 < ${minTFs})` : f)).join(', ')}`;
+    const moveOk0 = Boolean(s.moveAlertPct > 0 && snap.rsiOk && move1 != null && Math.abs(move1) >= s.moveAlertPct);
+    if (moveOk0) moveBypass = failTxt; else blockers.push(failTxt);
     const seriesBurstOk = Boolean(s.seriesBursts && active && (rsi15cLive ?? 0) >= (s.seriesMinRsi15m ?? 85));
     B.push(`${mark(seriesBurstOk)} Seri patlaması yolu: seriesBursts ${s.seriesBursts ? 'açık' : 'kapalı'} · seri ${active ? 'aktif' : 'yok'} · 15m RSI ${f1(rsi15cLive)} ≥ ${s.seriesMinRsi15m ?? 85} (hacimli 1m mum gerekir)`);
     const moveOk = Boolean(s.moveAlertPct > 0 && snap.rsiOk && move1 != null && Math.abs(move1) >= s.moveAlertPct);
@@ -162,6 +165,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   // ── e) Özet ──
   let head;
   if (blockers.length) head = `Şu an: kart ÇIKMAZ — neden: ${blockers[0]}`;
+  else if (moveBypass) head = `Şart tutmuyor (${moveBypass.replace(/^şart: /, '')}) ama son 1 dk ⚡ hareketi kart yolunu açıyor — bu mumda kart çıkabilir`;
   else head = `Şartlar sağlanıyor — sonraki 3m/5m/15m kapanışında (${nextTxt}) kart çıkabilir`;
   if (blockers.length > 1) head += `\n<i>Diğer engeller: ${blockers.slice(1).join(' · ')}</i>`;
 

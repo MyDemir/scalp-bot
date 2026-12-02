@@ -63,6 +63,22 @@ let okRes;
   ok('Susturulmuş coin: susturma ilk engel, bitiş saati yazılı');
 }
 
+// (iii-b) RSI tutuyor, seviye tutmuyor ama son 1 dk ⚡ hareketi eşiği geçiyor → ÇIKMAZ denmez (step: move && rsiOk)
+{
+  const d = pumped.S.d['1m'], i = d.c.length - 1;
+  const mv = Math.abs(eng.movePct(d.c[i - 1], d.t[i - 1], { t: d.t[i], o: d.o[i], c: d.c[i] }) ?? 0);
+  assert(mv > 0, 'son 1m mumunda hareket olmalı');
+  const s = { ...sOk, levelRequired: true, levelMaxPct: 0.0001, dipAbovePct: 0.0001, discoveryCards: false, moveAlertPct: mv / 2 };
+  const { snap, html } = run(pumped, s);
+  assert(snap.rsiOk && !snap.ok && snap.fails.includes('seviye'), JSON.stringify(snap.fails));
+  const head = html.split('\n')[2];
+  assert(!/ÇIKMAZ/.test(head) && /⚡ hareketi kart yolunu açıyor/.test(head) && /seviye/.test(head), head);
+  assert(/✅ ⚡ hareket yolu/.test(html));
+  const off = run(pumped, { ...s, moveAlertPct: mv * 2 }).html.split('\n')[2];
+  assert(/kart ÇIKMAZ — neden: şart: seviye/.test(off), off);
+  ok('Seviye tutmuyor ama ⚡ 1 dk hareketi eşikte: özet "çıkabilir"; eşik altında "ÇIKMAZ — şart: seviye"');
+}
+
 // (iv) derece satırları gradeOf/gradeConds ile tutarlı
 {
   for (const x of [pumped, flat]) {
