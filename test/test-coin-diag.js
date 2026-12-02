@@ -86,18 +86,15 @@ let okRes;
     const c = eng.gradeConds(snap, sOk);
     const keys = ['sep', 'h1', 'r15', 'atr', 'macd', 'stoch', 'rsi3hi', 'rsiShort', 'emaBand', 'vwap'];
     const n = keys.filter(k => c[k]).length;
-    const sect = html.split('<b>Derece v3</b>\n')[1].split('\n\n')[0].split('\n');
+    const sect = html.split('<b>Derece v4</b>\n')[1].split('\n\n')[0].split('\n');
     assert.strictEqual(sect.slice(0, 10).filter(l => l.startsWith('✅')).length, n, 'şart ✅ sayısı');
     const g = eng.gradeOf(snap, sOk);
-    assert(sect.some(l => l.includes(`Hesaplanan derece: <b>${g}</b> (1 + ${n} şart`)), 'hesaplanan derece ' + g);
-    let exp = Math.min(4, 1 + n);
-    if (c.runaway) exp = Math.min(exp, sOk.gradeRunawayMax ?? 2);
-    if (!snap.level) exp = Math.min(exp, sOk.gradeNoLevelMax ?? 3);
-    assert.strictEqual(g, exp);
-    if (!snap.level) assert(/direnç yok → en fazla/.test(html));
-    if (c.runaway) assert(/kaçak pompa/.test(html));
+    assert(sect.some(l => l.startsWith(`Sağlanan ${n}/10 şart → ${g} daire`)), 'sağlanan N/10 şart → X daire satırı');
+    assert(sect.some(l => l.includes(`Hesaplanan derece: <b>${g}</b> · kart derecesi`)), 'hesaplanan derece ' + g);
+    assert.strictEqual(g, n <= 2 ? 1 : n === 3 ? 2 : n === 4 ? 3 : 4, 'v4 eşlemesi (tavan yok)');
+    assert(!/en fazla/.test(sect.join('\n')) && !/Tavan:/.test(html), 'tavan satırları kalktı');
   }
-  ok('Derece satırları: ✅ sayısı gradeConds ile, hesaplanan derece gradeOf ile (tavanlar dahil) tutarlı');
+  ok('Derece satırları: ✅ sayısı gradeConds ile, hesaplanan derece gradeOf ile (v4, tavansız) tutarlı');
 }
 
 // (v) uzunluk ve HTML kaçışı
@@ -111,6 +108,20 @@ let okRes;
   const cnt = t => tags.filter(x => x === t).length;
   assert.strictEqual(cnt('<b>'), cnt('</b>')); assert.strictEqual(cnt('<i>'), cnt('</i>'));
   ok(`Çıktı ${html.length} karakter (≤ 3900), dış metin kaçışlı, etiketler dengeli`);
+}
+
+// (vi) ⚠️ aşırı alım satırı: yalnız /coin anlık durumu (seq '–'), 15dk/1s/4s/1g RSI > 90
+{
+  const { overboughtLine, formatCard } = require(`${REPO}/src/infoCard`);
+  const sn = { rsi: { '15m': { v: 93.7 } }, conf: { h1: 97.7, h4: 90 } };
+  assert.strictEqual(overboughtLine(sn, 91.24), '⚠️ Aşırı alım (RSI > 90): 15dk 93.7 · 1s 97.7 · 1g 91.2');
+  assert.strictEqual(overboughtLine({ rsi: { '15m': { v: 80 } }, conf: { h1: 85, h4: NaN } }, null), null);
+  const snap = { ...eng.evaluate(pumped.S, sOk, {}, true) };
+  snap.rsi = { ...snap.rsi, '15m': { v: 95, live: false } };
+  const mk = seq => formatCard({ id: 'x', symbol: 'PUMPUSDT', seq, t: pumped.now, price: snap.price, snap, news: [], tags: [], trig: {}, rsi1d: 92 }, sOk, { now: pumped.now }).text;
+  assert(/⚠️ Aşırı alım \(RSI > 90\): 15dk 95\.0[^\n]*1g 92\.0/.test(mk('–')), mk('–'));
+  assert(!/Aşırı alım/.test(mk(3)), 'RSI kartında satır olmamalı');
+  ok('Aşırı alım satırı: 15dk/1s/4s/1g RSI > 90 listelenir, yalnız /coin anlık durumunda (kartta yok)');
 }
 
 console.log(R.join('\n'));

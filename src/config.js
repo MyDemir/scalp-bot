@@ -8,15 +8,15 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
-    // Derece v3 (gradeVer 3; 02.12.2026 kullanıcı kararı): eski (v2) şartlar AYNEN + yeni 3 şart, 1 + sağlanan şart, en fazla 4 —
+    // Derece v4 (gradeVer 4; 02.12.2026 kullanıcı kararı): 10 şart AYNEN; n = sağlanan şart → n ≤ 2: 1 · 3: 2 · 4: 3 · ≥ 5: 4 daire —
     //   eski: EMA21 ayrışma · 1s RSI gradeRsi1h–gradeRsi1hMax · 15dk RSI · 5dk ATR · 5dk MACD · 5dk Stoch · 3dk RSI;
     //   yeni: 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ;
-    //   kaçak pompa (1s ≥ gradeRsi1hMax / 4s ≥ gradeRsi4hMax) en fazla gradeRunawayMax; direnç yoksa en fazla gradeNoLevelMax
+    //   kaçak pompa ve direnç yok tavanı v4 derecesine uygulanmaz (gradeRunawayMax / gradeNoLevelMax gradeV2 / gradeOld kaydı için kalır)
     gradeRsiShort:  90,      // 3m, 5m VE 15m RSI ≥
     gradeEmaMin:    6,       // 3m, 5m VE 15m EMA21 uzaklığı en az % …
     gradeEmaMax:    10,      // … en fazla %
     gradeVwapSigma: 1.5,     // günlük VWAP σ konumu ≥ (kartlar.csv vwapSigma)
-    // Aşağıdaki eski (v2) derece anahtarlarının hepsi v3 derecesine de girer (gradeV2 = yeni 3 şart olmadan aynı formül).
+    // Aşağıdaki eski (v2) derece anahtarlarının hepsi v3/v4 derecesine de girer (gradeV2 = yeni 3 şart olmadan v2 formülü).
     // v2: 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m …)
     //   18–20.10 verisi (769 kart, 60 dk sonra aşağıda): 0 şart %14 · 1 → %28 · 2 → %61 · 3 → %72 (kontrol listesi skoru 3 → %47)
     gradeRsi1h:    80,
@@ -27,8 +27,8 @@ module.exports = {
     gradeStoch5m:  true,     // derece şartı: 5dk Stoch RSI aşağı kesişim (son kapanmış mumda) → +1 daire
     gradeRsi1hMax: 88,      // sart3: 1s RSI bu ve üstü ya da 4s RSI ≥ gradeRsi4hMax → kaçak pompa (0 = kapalı)
     gradeRsi4hMax: 80,
-    gradeRunawayMax: 2,     // kaçak pompada en fazla bu kadar daire
-    gradeNoLevelMax: 3,     // sart3: %2.5 içinde direnç yoksa (fiyat keşfi) en fazla bu kadar daire
+    gradeRunawayMax: 2,     // gradeV2 / gradeOld (kayıt/kıyas): kaçak pompada en fazla bu kadar daire; v4 derecesine etkisi yok
+    gradeNoLevelMax: 3,     // gradeV2 / gradeOld (kayıt/kıyas): %2.5 içinde direnç yoksa (fiyat keşfi) en fazla bu kadar daire; v4 derecesine etkisi yok
 
     minTFs:        2,
     strongRsi:     95,

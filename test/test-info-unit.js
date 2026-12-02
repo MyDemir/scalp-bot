@@ -181,7 +181,7 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert.strictEqual(eng.gradeV2Of(full, G3), 4); assert.strictEqual(eng.gradeOldOf(full, G3), 3, 'gradeOld macd/stoch şartsız');
     const au = eng.gradeAudit(full, { ...G3, minTFs: 2 });
     assert.deepStrictEqual(au, { gradeOld: 3, g_sep: 1, g_h1: 1, g_r15: 0, g_atr: 0, g_macd: 1, g_stoch: 1, g_rsi3hi: 0, g_runaway: 0,
-      cfgGradeRsi15m: 85, cfgGradeAtr5Pct: 1.2, cfgGradeMacd5m: 1, cfgGradeStoch5m: 1, cfgSepPct2: g.sepPct2 ?? 3, cfgGradeRsi3m: 90, gradeVer: 3,
+      cfgGradeRsi15m: 85, cfgGradeAtr5Pct: 1.2, cfgGradeMacd5m: 1, cfgGradeStoch5m: 1, cfgSepPct2: g.sepPct2 ?? 3, cfgGradeRsi3m: 90, gradeVer: 4,
       g_rsiShort: 0, g_emaBand: 0, g_vwap: 0, gradeV2: 4, cfgGradeRsiShort: 90, cfgGradeEmaMin: 6, cfgGradeEmaMax: 10, cfgGradeVwapSigma: 1.5 });
     // 3dk RSI ≥ gradeRsi3m (90): tek başına +1; 0 = kapalı; gradeOld'da kapalı
     { const hi = { ...base0, rsi: { '3m': { v: 90.5 }, '5m': { v: 90 }, '15m': { v: 80 } } };
@@ -211,23 +211,26 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert.strictEqual(cfg.info.gradeMacd5m, true); assert.strictEqual(cfg.info.gradeStoch5m, true);
     assert(so.set('gradeMacd5m', 'false').ok && so.get().gradeMacd5m === false, '/ayarlar ile kapatılabilir');
   }
-  // ── Derece v3 (gradeVer 3; 02.12.2026 kullanıcı kararı): v2 formülü AYNEN + yeni 3 şart —
-  //    1 + sep + h1 + r15 + atr + macd + stoch + rsi3hi + rsiShort + emaBand + vwap (en fazla 4); kaçak pompa en fazla 2; seviye yoksa en fazla 3 ──
+  // ── Derece v4 (gradeVer 4; 02.12.2026 kullanıcı kararı): 10 şart AYNEN; n = sağlanan şart → n ≤ 2: 1 · 3: 2 · 4: 3 · ≥ 5: 4;
+  //    kaçak pompa ve direnç yok tavanı v4'e uygulanmaz (gradeV2 kendi tavanlarıyla) ──
   { const V = { ...g, minTFs: 2 };
     const VI = { ...V, gradeRsi15m: 100, gradeRsi3m: 0 };   // yeni şartları izole etmek için: 15dk ve 3dk RSI eski şartları kapalı
     const R = (a, b, c) => ({ '3m': { v: a }, '5m': { v: b }, '15m': { v: c } });
     const v3 = (o = {}) => ({ hits: 3, rsi: R(84, 84, 84), sepPct: { '3m': 2, '5m': 2, '15m': 2 }, vwap: { pos: 0.5 }, conf: { h1: 60, h4: 50 }, level: { name: '4h tepe' }, ...o });
     const RS = { rsi: R(92, 91, 90) }, EB = { sepPct: { '3m': 6, '5m': 8.5, '15m': 10 } }, VW = { vwap: { pos: 1.5 } };
+    // v4 eşleme: n → daire (gradeFromCount, GRADE_V4_CUTS = [3, 4, 5])
+    assert.deepStrictEqual(eng.GRADE_V4_CUTS, [3, 4, 5]);
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(eng.gradeFromCount), [1, 1, 1, 2, 3, 4, 4, 4, 4, 4, 4], 'n=0,2→1 · 3→2 · 4→3 · 5,10→4');
     assert.strictEqual(eng.rsiGrade(v3(), V), 1, 'hiç şart yok → 1');
-    // (a) her yeni şart tek başına +1, üçü birden 4
-    assert.strictEqual(eng.rsiGrade(v3(RS), VI), 2, 'RSI 3/5/15 ≥ 90 tek başına +1');
-    assert.strictEqual(eng.rsiGrade(v3(EB), V), 2, 'EMA21 bandı tek başına +1');
-    assert.strictEqual(eng.rsiGrade(v3(VW), V), 2, 'VWAP ≥ 1.5σ tek başına +1');
-    assert.strictEqual(eng.rsiGrade(v3({ ...RS, ...EB }), VI), 3);
-    assert.strictEqual(eng.rsiGrade(v3({ ...RS, ...EB, ...VW }), VI), 4, 'üçü birden 4');
-    assert.strictEqual(eng.rsiGrade(v3({ ...EB, ...VW }), V) - eng.gradeV2Of(v3({ ...EB, ...VW }), V), 2, 'yeni 2 şart v2 formülünün üstüne +2');
+    // (a) yeni şartlar: tek başına n=1 → 1 daire; üçü birden n=3 → 2
+    assert.strictEqual(eng.rsiGrade(v3(RS), VI), 1, 'RSI 3/5/15 ≥ 90 tek başına n=1 → 1');
+    assert.strictEqual(eng.rsiGrade(v3(EB), V), 1, 'EMA21 bandı tek başına n=1 → 1');
+    assert.strictEqual(eng.rsiGrade(v3(VW), V), 1, 'VWAP ≥ 1.5σ tek başına n=1 → 1');
+    assert.strictEqual(eng.rsiGrade(v3({ ...RS, ...EB }), VI), 1, 'n=2 → 1');
+    assert.strictEqual(eng.rsiGrade(v3({ ...RS, ...EB, ...VW }), VI), 2, 'n=3 → 2');
+    assert.strictEqual(eng.rsiGrade(v3({ ...RS, ...EB, ...VW }), V), 4, 'n=5 (rsiShort, r15, rsi3hi, emaBand, vwap) → 4');
     // varsayılan ayarla RSI 92/91/90: rsiShort + r15 (90 ≥ 85) + rsi3hi (92 ≥ 90) hepsi sayılır (eski şart çıkmadı)
-    assert.strictEqual(eng.rsiGrade(v3(RS), V), 4, 'RSI 3/5/15 ≥ 90 → rsiShort + 15dk + 3dk = 1 + 3');
+    assert.strictEqual(eng.rsiGrade(v3(RS), V), 2, 'RSI 3/5/15 ≥ 90 → rsiShort + 15dk + 3dk, n=3 → 2');
     // sınırlar: üç dilimin HEPSİ; bant kapalı aralık; eksik veri sayılmaz
     assert.strictEqual(eng.rsiGrade(v3({ rsi: R(95, 95, 89.9) }), VI), 1, '15dk 89.9 → RSI şartı yok');
     assert.strictEqual(eng.rsiGrade(v3({ sepPct: { '3m': 7, '5m': 7, '15m': 10.1 } }), V), 1, '15dk %10.1 bant dışı');
@@ -237,43 +240,48 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert.strictEqual(eng.rsiGrade(v3({ vwap: null }), V), 1, 'VWAP yok → sayılmaz');
     // eşikler ayarlanabilir
     assert.strictEqual(eng.rsiGrade(v3(RS), { ...VI, gradeRsiShort: 91 }), 1);
-    assert.strictEqual(eng.rsiGrade(v3({ sepPct: { '3m': 4, '5m': 4, '15m': 4 } }), { ...V, gradeEmaMin: 3, gradeEmaMax: 5 }), 2);
-    assert.strictEqual(eng.rsiGrade(v3(VW), { ...V, gradeVwapSigma: 2 }), 1);
+    assert.strictEqual(eng.gradeConds(v3({ sepPct: { '3m': 4, '5m': 4, '15m': 4 } }), { ...V, gradeEmaMin: 3, gradeEmaMax: 5 }).emaBand, true);
+    assert.strictEqual(eng.gradeConds(v3(VW), { ...V, gradeVwapSigma: 2 }).vwap, false);
     // (b) eski (v2) şartlar dereceyi aynen etkiler: her biri tek başına +1 ve yeni şart yokken derece = gradeV2
     const OLD = [
       ['sep', { sepOk: true }], ['h1', { conf: { h1: 84, h4: 60 } }], ['r15', { rsi: R(84, 84, 86) }], ['atr', { atr5Pct: 1.3 }],
       ['macd', { macd: { '5m': { weakening: true } } }], ['stoch', { stoch: { cross: 'down' } }], ['rsi3hi', { rsi: R(91, 84, 84) }],
     ];
     for (const [k, o] of OLD) {
-      assert.strictEqual(eng.rsiGrade(v3(o), V), 2, `eski şart ${k} tek başına +1`);
-      assert.strictEqual(eng.rsiGrade(v3(o), V), eng.gradeV2Of(v3(o), V), `${k}: yeni şart yokken derece = v2`);
-      assert.strictEqual(eng.rsiGrade(v3({ ...o, ...EB }), V), 3, `${k} + EMA bandı → 3`);
+      assert.strictEqual(eng.gradeConds(v3(o), V)[k], true, `eski şart ${k} sağlanır`);
+      assert.strictEqual(eng.gradeV2Of(v3(o), V), 2, `${k}: v2 formülü tek şartla 1 + 1`);
+      assert.strictEqual(eng.rsiGrade(v3(o), V), 1, `eski şart ${k} tek başına n=1 → 1`);
+      assert.strictEqual(eng.rsiGrade(v3({ ...o, ...EB }), V), 1, `${k} + EMA bandı n=2 → 1`);
     }
     const oldAll = v3(Object.assign({}, ...OLD.map(([, o]) => o), { rsi: R(91, 84, 86) }));
-    assert.strictEqual(eng.rsiGrade(oldAll, V), 4, 'eski 7 şart → en fazla 4');
+    assert.strictEqual(eng.rsiGrade(oldAll, V), 4, 'eski 7 şart n=7 → 4');
     assert.strictEqual(eng.rsiGrade(v3({ conf: { h1: 79.9, h4: 60 } }), V), 1, '1s 79.9 < 80 → şart yok');
-    assert.strictEqual(eng.rsiGrade(v3({ conf: { h1: 84, h4: 60 } }), { ...V, gradeRsi1h: 85 }), 1, 'gradeRsi1h ayarlanabilir');
+    assert.strictEqual(eng.gradeConds(v3({ conf: { h1: 84, h4: 60 } }), { ...V, gradeRsi1h: 85 }).h1, false, 'gradeRsi1h ayarlanabilir');
     assert.strictEqual(eng.rsiGrade(v3({ atr5Pct: 3 }), { ...V, gradeAtr5Pct: 0 }), 1, 'ATR şartı kapalı (0)');
     assert.strictEqual(eng.rsiGrade(v3({ macd: { '5m': { weakening: true } } }), { ...V, gradeMacd5m: false }), 1, 'gradeMacd5m false');
-    // (c) kaçak pompa (1s ≥ 88 ya da 4s ≥ 80) → en fazla gradeRunawayMax (2), 1s şartı da sayılmaz; seviye yoksa en fazla 3
-    const all3 = v3({ ...RS, ...EB, ...VW });
-    assert.strictEqual(eng.rsiGrade({ ...all3, conf: { h1: 88.2, h4: 60 } }, V), 2, '1s 88.2 → kaçak, en fazla 2');
-    assert.strictEqual(eng.rsiGrade({ ...oldAll, ...EB, conf: { h1: 70, h4: 80.5 } }, V), 2, '4s 80.5 → kaçak, eski + yeni şartlarla da en fazla 2');
-    assert.strictEqual(eng.rsiGrade(v3({ conf: { h1: 99, h4: 95 } }), V), 1, 'kaçak pompada tavan altında kırpma yok, 1s şartı +1 değil');
-    assert.strictEqual(eng.rsiGrade({ ...all3, conf: { h1: 88.2, h4: 86 } }, { ...V, gradeRunawayMax: 3 }), 3, 'gradeRunawayMax ayarlanabilir');
-    assert.strictEqual(eng.rsiGrade({ ...all3, conf: { h1: 88.2, h4: 86 } }, { ...V, gradeRsi1hMax: 0, gradeRsi4hMax: 0 }), 4, 'kaçak kapalı (0)');
-    assert.strictEqual(eng.rsiGrade({ ...all3, level: null }, V), 3, 'direnç yok → en fazla 3');
-    assert.strictEqual(eng.gradeOf({ ...all3, level: null }, V), 3, 'seviyesiz SFP en fazla 3');
-    assert.strictEqual(eng.rsiGrade({ ...all3, level: null }, { ...V, gradeNoLevelMax: 4 }), 4, 'tavan ayarlanabilir');
-    assert.strictEqual(eng.rsiGrade({ ...v3(VW), level: null }, V), 2, 'tavan altında kırpma yok');
+    // (c) kaçak pompa ve direnç yok tavanı v4 derecesine UYGULANMAZ; runaway bayrağı sürer, 1s şartı sayılmaz
+    const all3 = v3({ ...RS, ...EB, ...VW });   // n = 5 (rsiShort, r15, rsi3hi, emaBand, vwap)
+    assert.strictEqual(eng.rsiGrade({ ...all3, conf: { h1: 88.2, h4: 60 } }, V), 4, 'kaçak (1s 88.2) iken n=5 → 4 (tavan yok)');
+    assert.strictEqual(eng.gradeConds({ ...all3, conf: { h1: 88.2, h4: 60 } }, V).runaway, true, 'runaway bayrağı sürer');
+    assert.strictEqual(eng.rsiGrade({ ...oldAll, ...EB, conf: { h1: 70, h4: 80.5 } }, V), 4, '4s 80.5 kaçak, n=7 → 4');
+    assert.strictEqual(eng.rsiGrade(v3({ conf: { h1: 99, h4: 95 } }), V), 1, 'kaçak pompada 1s şartı +1 değil, n=0 → 1');
+    assert.strictEqual(eng.rsiGrade({ ...all3, conf: { h1: 88.2, h4: 86 } }, { ...V, gradeRunawayMax: 1 }), 4, 'gradeRunawayMax v4 derecesine etki etmez');
+    assert.strictEqual(eng.rsiGrade({ ...all3, level: null }, V), 4, 'direnç yok iken n=5 → 4 (tavan yok)');
+    assert.strictEqual(eng.gradeOf({ ...all3, level: null }, V), 4, 'seviyesiz SFP de tavansız');
+    assert.strictEqual(eng.rsiGrade({ ...all3, level: null }, { ...V, gradeNoLevelMax: 1 }), 4, 'gradeNoLevelMax v4 derecesine etki etmez');
+    // gradeV2 eski tavanlarını korur (aynı girdi: v2 şartları r15 + rsi3hi → 1 + 2 = 3)
+    assert.strictEqual(eng.gradeV2Of(all3, V), 3, 'gradeV2 tavansız girdide 3');
+    assert.strictEqual(eng.gradeV2Of({ ...all3, conf: { h1: 88.2, h4: 60 } }, V), 2, 'gradeV2: kaçak tavanı 2 aynen');
+    assert.strictEqual(eng.gradeV2Of({ ...all3, level: null }, V), 3, 'gradeV2: dirençsiz tavanı 3 aynen');
+    assert.strictEqual(eng.gradeV2Of({ ...all3, level: null }, { ...V, gradeNoLevelMax: 2 }), 2, 'gradeV2 gradeNoLevelMax kullanır');
     assert.strictEqual(eng.rsiGrade({ ...all3, hits: 1 }, V), 0, 'RSI kart şartı yoksa derece 0');
     // (d) gradeV2 = yeni 3 şart olmadan aynı formül; gradeOld anlamı aynı; kayıt alanları
     const nw = v3({ ...EB, ...VW });
-    assert.strictEqual(eng.gradeV2Of(nw, V), 1, 'gradeV2 yeni şartları saymaz'); assert.strictEqual(eng.rsiGrade(nw, V), 3);
+    assert.strictEqual(eng.gradeV2Of(nw, V), 1, 'gradeV2 yeni şartları saymaz'); assert.strictEqual(eng.rsiGrade(nw, V), 1, 'n=2 → 1');
     const mix = v3({ sepOk: true, conf: { h1: 82, h4: 60 }, rsi: R(92, 91, 90), atr5Pct: 0.5 });
     assert.strictEqual(eng.gradeV2Of(mix, V), 4, 'v2: 1 + sep + h1 + r15(90≥85) + rsi3hi(92≥90) → 4');
     const au3 = eng.gradeAudit(nw, V);
-    assert.strictEqual(au3.gradeVer, 3); assert.strictEqual(au3.gradeV2, 1);
+    assert.strictEqual(au3.gradeVer, 4); assert.strictEqual(au3.gradeV2, 1);
     assert.deepStrictEqual([au3.g_rsiShort, au3.g_emaBand, au3.g_vwap], [0, 1, 1]);
     const auM = eng.gradeAudit(mix, V);
     assert.deepStrictEqual([auM.g_sep, auM.g_h1, auM.g_r15, auM.g_rsi3hi], [1, 1, 1, 1], 'v2 şartları yazılmaya devam eder');
@@ -285,8 +293,9 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
     assert.deepStrictEqual([cfg.info.gradeRsiShort, cfg.info.gradeEmaMin, cfg.info.gradeEmaMax, cfg.info.gradeVwapSigma], [90, 6, 10, 1.5]);
     // (d) menü: 🏅 Derece'de tüm v2 ayarları + yeni 4 ayar; "(v2 kayıt)" etiketi yok
     { const D = Object.fromEntries(createSettings({ file: require('path').join(require('./_tmp'), 'defs.json'), defaults: { ...cfg.info } }).defs.map(d => [d.key, d]));
-      for (const k of ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax', 'gradeRunawayMax'])
-        assert(D[k] && D[k].menu !== false && !/v2 kayıt/.test(D[k].label), k + ' menüde, etiketsiz'); }
+      for (const k of ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'])
+        assert(D[k] && D[k].menu !== false && !/v2 kayıt/.test(D[k].label), k + ' menüde, etiketsiz');
+      assert(D.gradeRunawayMax && D.gradeRunawayMax.menu === false, 'gradeRunawayMax menüden çıktı (v4: derece tavanı yok) ama anahtar duruyor'); }
     // (e) eski ayar dosyası (yeni anahtarlar yok, eski derece anahtarları var) → yeni anahtarlar varsayılan, eskiler korunur
     { const fo = require('path').join(require('./_tmp'), 'old-v2-settings.json');
       fs.writeFileSync(fo, JSON.stringify({ values: { gradeRsi1h: 75, gradeAtr5Pct: 1.5, gradeRunawayMax: 3, sepPct2: 2.5 } }));
@@ -315,17 +324,17 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
       const order = want.slice(1).map(w => g4.indexOf(w)); assert.deepStrictEqual(order, [...order].sort((a, b) => a - b), 'satır sırası: v2 satırları sonra yeni 3 satır');
       assert(!/Kaçak pompa/.test(g4), 'kaçak değilken 🚀 satırı yok');
       const dR = toPlain(fc(mk({ conf: { h1: 89.1, h4: 82 } })).details);
-      assert(dR.includes('🏅 Derece 2/4 🔴🔴 · kaçak pompa → en fazla 2') && dR.includes('▫️ 1s RSI 89.1 (80–88)') && dR.includes('🚀 Kaçak pompa: 1s RSI 89.1 · 4s RSI 82.0 — bu durumda tepe çoğu zaman sürdü'), dR);
+      assert(dR.includes('🏅 Derece 4/4 🔴🔴🔴🔴\n') && !dR.includes('en fazla') && dR.includes('▫️ 1s RSI 89.1 (80–88)') && dR.includes('🚀 Kaçak pompa: 1s RSI 89.1 · 4s RSI 82.0 — bu durumda tepe çoğu zaman sürdü'), dR);
       assert(f4.details.length < 4000 && f4.text.length < 4000);
       const d1 = toPlain(fc(mk({ rsi: R(84, 84, 84), sepPct: { '3m': 2, '5m': 2 }, vwap: null, conf: { h1: 70, h4: 60 }, macd: {}, stoch: null })).details);
       assert(d1.includes('🏅 Derece 1/4') && d1.includes('▫️ 1s RSI 70.0 (80–88)') && d1.includes('▫️ 15dk RSI 84.0 (≥ 85)') && d1.includes('▫️ RSI 3/5/15dk ≥ 90') && d1.includes('▫️ EMA21 uzaklık %6–10: 3dk +%2.0 · 5dk +%2.0 · 15dk —') && d1.includes('▫️ Günlük VWAP ≥ 1.5σ: —'), d1);
       const d3 = toPlain(fc(mk({ level: null })).details);
-      assert(d3.includes('🏅 Derece 3/4 🔴🔴🔴 · direnç yok → en fazla 3'), d3);
+      assert(d3.includes('🏅 Derece 4/4 🔴🔴🔴🔴\n') && !d3.includes('en fazla'), d3);
       const dS = toPlain(fc(mk(), { ...V, gradeRsiShort: 88, gradeEmaMin: 5, gradeEmaMax: 12, gradeVwapSigma: 1.2, gradeMacd5m: false }).details);
       assert(dS.includes('RSI 3/5/15dk ≥ 88') && dS.includes('EMA21 uzaklık %5–12') && dS.includes('Günlük VWAP ≥ 1.2σ') && !dS.includes('5dk MACD zayıflıyor:'), 'ayar değerleri metinde; kapalı MACD satırı yok');
-      console.log('--- Derece v3 Detay örneği ---\n' + d4.split('\n').filter(l => /🏅|✅|▫️/.test(l)).join('\n') + '\n--- kaçak pompa ---\n' + dR.split('\n').filter(l => /🏅|✅|▫️|🚀/.test(l)).join('\n')); }
+      console.log('--- Derece v4 Detay örneği ---\n' + d4.split('\n').filter(l => /🏅|✅|▫️/.test(l)).join('\n') + '\n--- kaçak pompa ---\n' + dR.split('\n').filter(l => /🏅|✅|▫️|🚀/.test(l)).join('\n')); }
   }
-  ok('Derece v3: v2 formülü aynen + yeni 3 şart (her biri +1, en fazla 4), eski şartlar aynen etkili, kaçak pompa en fazla 2, seviyesiz en fazla 3, gradeV2 = yeni şartsız formül, menü, kart Detay');
+  ok('Derece v4: 10 şart aynen, n ≤ 2 → 1 · 3 → 2 · 4 → 3 · ≥ 5 → 4, kaçak pompa ve seviyesiz tavanı yok, gradeV2 tavanları aynen, gradeV2 = yeni şartsız formül, menü, kart Detay');
   // K15: çakışma adayı da direnç tarafında olmalı — ref'in altında kalan (dist > dipAbovePct) seviye conf sayılmaz
   { const lv = [{ name: '1d MA200', value: 100.3, dist: -0.3 }, { name: '4h EMA200', value: 100.3, dist: g.dipAbovePct + 1.5 }];
     ck = eng.checklist({ ...base, rsi: rsi(90, 90, 90), levels: lv, level: lv[0] }, g);
@@ -611,7 +620,7 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   const st = createSettings({ file: f }); st.load(); const v = st.get();
   assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
   assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
-  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 30, 'menüde 30 ayar'); fs.unlinkSync(f);
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 29, 'menüde 29 ayar'); fs.unlinkSync(f);
   ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 30 ayar'); }
 
 console.log(R.join('\n'));

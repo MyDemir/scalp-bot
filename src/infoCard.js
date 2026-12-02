@@ -42,6 +42,7 @@ const ps = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? 
 const updown = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${pa(v, d)} ${v >= 0 ? 'yukarıda' : 'aşağıda'}`);
 
 const { circles, gradeConds } = require('./infoEngine');
+const { majorFlipZone } = require('./levels');
 
 function levelLine(snap, s) {
   const lv = snap.level;
@@ -50,6 +51,14 @@ function levelLine(snap, s) {
 }
 
 const TF_TR = { '3m': '3dk', '5m': '5dk', '15m': '15dk' };
+// /coin anlık durumu: 15dk · 1s · 4s · 1g RSI'den OB_RSI üstünde olanlar (yalnız bilgi; kart, derece ve şart değişmez)
+const OB_RSI = 90;
+function overboughtLine(sn, rsi1d) {
+  const xs = [['15dk', sn.rsi?.['15m']?.v], ['1s', sn.conf?.h1], ['4s', sn.conf?.h4], ['1g', rsi1d]]
+    .filter(([, v]) => Number.isFinite(v) && v > OB_RSI);
+  return xs.length ? `⚠️ Aşırı alım (RSI > ${OB_RSI}): ${xs.map(([k, v]) => `${k} ${r1(v)}`).join(' · ')}` : null;
+}
+
 function rsiLines(sn) {
   return [
     ...['3m', '5m', '15m'].map(tf => `RSI ${TF_TR[tf]}: ${r1(sn.rsi[tf].v)}`),
@@ -110,6 +119,7 @@ function formatCard(card, s, opt = {}) {
   for (const n of special.slice(0, 2)) L.push(esc(n.replace(/^⚠️ Sahte kırılım(?: \(fitil\))?: /, '')));
   const volLines = card.news.filter(n => /^(⚡|🟢|🔴|⚪)/.test(n)).slice(0, 2);
   L.push(...rsiLines(snap));
+  if (card.seq === '–') { const ob = overboughtLine(snap, card.rsi1d); if (ob) L.push(ob); }
   L.push('');
   L.push(levelLine({ level: shownLv, discovery: snap.discovery }, s));
   L.push(`Fiyat: ${px(card.price)}`);
@@ -129,13 +139,11 @@ function formatCard(card, s, opt = {}) {
     card.news.filter(n => !shownNews.has(n)).map(n => `• ${esc(n)}`));
 
   if (snap.grade > 0) {
-    // Derece v3 = eski (v2) şartlar aynen + yeni 3 şart (3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ); kaçak pompa ve direnç tavanı
+    // Derece v4 = 10 şartın sağlanan sayısı (3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ dahil); tavan yok
     const gc = gradeConds(snap, s), m = b => (b ? '✅' : '▫️');
-    const raw = Math.min(4, 1 + gc.sep + gc.h1 + gc.r15 + gc.atr + gc.macd + gc.stoch + gc.rsi3hi + gc.rsiShort + gc.emaBand + gc.vwap);
-    const cap = raw > snap.grade ? (gc.runaway ? 'kaçak pompa' : !snap.level && !T.sfp ? 'direnç yok' : null) : null;
     const sp = snap.sepPct || {}, rs = snap.rsi || {}, vp = snap.vwap?.pos;
     const tfs = ['3m', '5m', '15m'], dk = tf => tf.replace('m', 'dk');
-    sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}${cap ? ` · ${cap} → en fazla ${snap.grade}` : ''}`, [
+    sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}`, [
       `${m(gc.sep)} EMA21 ayrışma: 3dk ${ps(sp['3m'], 1)} · 5dk ${ps(sp['5m'], 1)} (≥ %${s.sepPct2 ?? 3})`,
       `${m(gc.h1)} 1s RSI ${f1(snap.conf?.h1)} (${s.gradeRsi1h ?? 80}–${s.gradeRsi1hMax ?? 88})`,
       `${m(gc.r15)} 15dk RSI ${f1(rs['15m']?.v)} (≥ ${s.gradeRsi15m ?? 85})`,
@@ -168,9 +176,7 @@ function formatCard(card, s, opt = {}) {
   const shownLvKey = lvd ? `${lvd.name}@${lvd.value}` : null;
   // Majör direnç: fiyatın üstündeki, en az 2 kez destek (pivot dip) olmuş haftalık/günlük bölge — destekten dirence dönmüş;
   // en yakını. Yalnız bilgi satırı, derece ve kart oluşumuna girmez. Gösterilen direnç aynı bölgeyse tekrar yazılmaz.
-  const major = (snap.levels || [])
-    .filter(l => l.kind === 'zone' && l.zoneInfo && l.zoneInfo.loN >= 2 && l.value > card.price && Math.abs(l.dist) <= 50 && `${l.name}@${l.value}` !== shownLvKey)
-    .sort((a, b) => a.value - b.value || (b.zoneInfo.weekly ? 1 : 0) - (a.zoneInfo.weekly ? 1 : 0))[0] || null;
+  const major = majorFlipZone(snap.levels, card.price, { exclude: lvd });
   const majorKey = major ? `${major.name}@${major.value}` : null;
   const others = (snap.levels || [])
     .filter(l => l.value > card.price && l.kind !== 'fib' && l.kind !== 'swing' && `${l.name}@${l.value}` !== shownLvKey && `${l.name}@${l.value}` !== majorKey && Math.abs(l.dist) <= 50)
@@ -286,4 +292,4 @@ function toPlain(html) {
     .replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
-module.exports = { formatCard, summaryText, toPlain, esc, hhmm, dayTime, px, pct, usd, cardKeyboard };
+module.exports = { overboughtLine, OB_RSI, formatCard, summaryText, toPlain, esc, hhmm, dayTime, px, pct, usd, cardKeyboard };

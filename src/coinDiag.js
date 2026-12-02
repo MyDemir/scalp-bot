@@ -125,7 +125,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   const wantsK3 = snap.grade >= 3 && topics.kart3;
   B.push(`${silent ? '🔕' : '🔔'} Ses: kart ${silent ? 'sessiz' : 'sesli'} (cardSound ${s.cardSound !== false ? 'açık' : 'kapalı'}${followed ? ' · takipte' : ''}) · konu: ${wantsK3 ? 'kart3' : topics.kart ? 'kart' : 'konu ayarlı değil (genel)'}`);
 
-  // ── c) Derece v3 ──
+  // ── c) Derece v4 ──
   const C = [];
   const c = gradeConds(snap, s);
   const rS = s.gradeRsiShort ?? 90, eMin = s.gradeEmaMin ?? 6, eMax = s.gradeEmaMax ?? 10, vS = s.gradeVwapSigma ?? 1.5;
@@ -148,11 +148,8 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   for (const [ok, txt] of rows) C.push(`${mark(ok)} ${txt}`);
   const nOk = rows.filter(r => r[0]).length;
   const calc = gradeOf(snap, s), cardG = rsiGrade(snap, s);
-  const caps = [];
-  if (c.runaway) caps.push(`kaçak pompa (1s ${f1(h1)} ≥ ${s.gradeRsi1hMax ?? 88} ya da 4s ${f1(h4)} ≥ ${s.gradeRsi4hMax ?? 80}) → en fazla ${s.gradeRunawayMax ?? 2}`);
-  if (!snap.level) caps.push(`direnç yok → en fazla ${s.gradeNoLevelMax ?? 3}`);
-  C.push(`Tavan: ${caps.length ? caps.join(' · ') : 'uygulanmıyor'} · en çok 4`);
-  C.push(`Hesaplanan derece: <b>${calc}</b> (1 + ${nOk} şart${caps.length ? ', tavanlı' : ''}) · kart derecesi: ${snap.hits >= minTFs ? `${circles(cardG)} ${cardG}` : '0 (RSI şartı tutmuyor)'}`);
+  C.push(`Sağlanan ${nOk}/10 şart → ${calc} daire (≤2 şart: 1 · 3: 2 · 4: 3 · ≥5: 4; kaçak pompa ve direnç yok tavanı yok)`);
+  C.push(`Hesaplanan derece: <b>${calc}</b> · kart derecesi: ${snap.hits >= minTFs ? `${circles(cardG)} ${cardG}` : '0 (RSI şartı tutmuyor)'}`);
 
   // ── d) Son kart ──
   let last;
@@ -176,7 +173,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
     head,
     `<b>Kart şartları</b>\n${A.join('\n')}`,
     `<b>Kart neden gelmeyebilir</b>\n${B.join('\n')}`,
-    `<b>Derece v3</b>\n${C.join('\n')}`,
+    `<b>Derece v4</b>\n${C.join('\n')}`,
     last,
   ];
   // 3900 sınırı: bölüm bölüm; en son bölümlerden kısalt (etiketler satır içinde kapalı olduğundan satır kesmek güvenli)

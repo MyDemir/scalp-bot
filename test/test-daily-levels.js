@@ -102,3 +102,13 @@ console.log('\n✅ Günlük geniş Fib (tepe 0.0134 → dip 0.00222, 0.236 = ' +
   const only = all.filter(x => !(x.kind === 'zone' && x.zoneInfo.loN >= 2) || x === m);
   assert(fc({ levels: only }).includes('🧱 Majör direnç') && !fc({ levels: only, level: { ...m, zone: 'near' } }).includes('🧱 Majör direnç'), 'gösterilen direnç bölgesi tekrar yazılmaz');
   console.log('✅ Kart Detay majör direnç satırı: ' + line); }
+
+// ── 5) majorFlipZone: %50 sınırı FİYATTAN ölçülür (kartta yazan uzaklıkla aynı taban); loN < 2 ve gösterilen direnç hariç ──
+{ const z = (v, loN, weekly = false) => ({ name: weekly ? 'Haftalık bölge' : 'Günlük bölge', value: v, kind: 'zone', zoneInfo: { lo: v, hi: v * 1.01, loN, hiN: 0, touches: loN, weekly, last: t0 } });
+  assert.strictEqual(L.majorFlipZone([z(160, 3)], 100), null, '%60 yukarıdaki bölge (seviyeye göre −%37.5) sınır dışı');
+  assert.strictEqual(L.majorFlipZone([z(140, 3)], 100).value, 140, '%40 yukarıdaki bölge seçilir');
+  assert.strictEqual(L.majorFlipZone([z(140, 3), z(120, 2), z(110, 1)], 100).value, 120, 'loN ≥ 2 olan en yakın');
+  assert.strictEqual(L.majorFlipZone([z(90, 3)], 100), null, 'fiyatın altındaki bölge değil');
+  assert.strictEqual(L.majorFlipZone([z(120, 3, false), z(120, 2, true)], 100).zoneInfo.weekly, true, 'aynı değerde haftalık önce');
+  assert.strictEqual(L.majorFlipZone([z(120, 3)], 100, { exclude: { name: 'Günlük bölge', value: 120 } }), null, 'gösterilen direnç hariç');
+  console.log('✅ majorFlipZone: %50 sınırı fiyattan, loN ≥ 2, en yakın, haftalık önce, gösterilen direnç hariç'); }

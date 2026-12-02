@@ -371,7 +371,7 @@ async function main() {
   console.log(`  Bilgi Botu — Backtest${a.kanit ? '  [KANIT MODU: RSI ≥ 70, sıfırlama 60]' : ''}`);
   console.log(`  Semboller : ${symbols.length} (${universe}) — ${symbols.slice(0, 10).join(', ')}${symbols.length > 10 ? ' …' : ''}`);
   console.log(`  Dönem     : ${fmtDate(start)} → ${fmtDate(end)} UTC`);
-  console.log(`  Derece    : 1 + sağlanan şart (en fazla 4 daire; 1s RSI ${s.gradeRsi1h}–${s.gradeRsi1hMax} · 15dk RSI ≥ ${s.gradeRsi15m} · ayrışma · ATR · 3dk RSI · MACD · Stoch) · RSI(${s.rsiPeriod})`);
+  console.log(`  Derece    : sağlanan şart n: ≤2 → 1 · 3 → 2 · 4 → 3 · ≥5 → 4 daire, tavan yok (şartlar: 1s RSI ${s.gradeRsi1h}–${s.gradeRsi1hMax} · 15dk RSI ≥ ${s.gradeRsi15m} · ayrışma · ATR · 3dk RSI · MACD · Stoch) · RSI(${s.rsiPeriod})`);
   console.log(`  Şart      : 3m/5m/15m RSI ≥ ${s.rsiMin} (${s.minTFs}/3)${s.levelRequired ? ` + üstte ≤ %${s.levelMaxPct} seviye` : ''}${s.sepRequired ? ' + ayrışma' : ''}${s.confRequired ? ' + destek' : ''}${s.macdRequired ? ' + MACD' : ''}`);
   console.log(`  Hareket   : 1 dk ≥ %${s.moveAlertPct}${s.moveAlertPct > 0 ? '' : ' (kapalı)'}`);
   console.log(`  Patlama   : gövde ≥ %${s.burstPct1}/%${s.burstPct2} · hacim ≥ ${s.volMult}× (${s.volAvgN} mum) · taker >%${s.takerBuyPct} alım / <%${s.takerSellPct} satış`);

@@ -55,6 +55,8 @@ assert.deepStrictEqual(P.gradeFlags(card).filter(f => f.ok).map(f => f.key), ['g
   assert.deepStrictEqual(P.gradeFlags(c3).map(f => [f.key, f.label, f.ok]), [...P.gradeFlags(card).map(f => [f.key, f.label, f.ok]), ['g_rsiShort', 'RSI 3/5/15dk ≥92', true], ['g_emaBand', 'EMA21 %5–11', false], ['g_vwap', 'VWAP ≥1.2σ', true]]);
   assert(t3.includes('RSI 3/5/15dk ≥92') && t3.includes('EMA21 %5–11') && t3.includes('VWAP ≥1.2σ') && t3.includes('derece v3 · v2 formül 2'), 'v3 bayrakları: ' + t3);
   assert(t3.includes('1s RSI bandında') && t3.includes('Kaçak pompa: derece tavanı'), 'v3: 1s RSI bayrağı ve kaçak pompa uyarısı var');
+  { const t4 = strip(P.renderCard({ ...c3, gradeVer: 4 }, now));
+    assert(t4.includes('Kaçak pompa') && !t4.includes('derece tavanı'), 'gradeVer 4: kaçak pompa etiketi tavansız'); }
   assert(t3.includes('15dk RSI ≥ 85') && t3.includes('EMA21 ayrışma ≥') && t3.includes('5dk ATR ≥') && t3.includes('5dk MACD zayıflıyor') && t3.includes('3dk RSI ≥'), 'v3\'te v2 bayraklarının hepsi var');
   assert(!strip(P.renderCard({ ...c3, g_runaway: 0 }, now)).includes('Kaçak pompa'), 'kaçak değilse uyarı yok');
   const d3 = P.gradeFlags({ gradeVer: 3, g_rsiShort: 0, g_emaBand: 1, g_vwap: 0 }).map(f => f.label);
