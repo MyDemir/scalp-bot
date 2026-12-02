@@ -24,7 +24,15 @@ for (const [id, t] of [['C1', old], ['C2', recent]]) {
 }
 // K17: filtre dışı kart (kapsamda, 60 dk sonra aşağı)
 st.add({ id: 'C3', kind: 'card', symbol: 'CUSDT', t: old + MIN, seq: 1, price: 1, data: { grade: 2, hits: 2, snapOk: 0, snapFails: 'ayrışma|seviye', filterBypass: 1, bypassBy: 'sfp', rsi: { '3m': 91, '5m': 92, '15m': 88 }, } });
-for (let k = 0; k < 61; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });   // 60 dk kapanış −%1
+// 02.12.2026: kart takibi 60 dk'da biter — 59. mumdan sonra hâlâ takipte (done 0), 60. mumla done=1, partial=0, 240 boş; takip listesinden çıkar
+for (let k = 0; k < 59; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });
+assert(st.openTracks().some(o => o.id === 'C3'), '59 dk: takip sürüyor');
+assert.deepStrictEqual(st.openTracks().find(o => o.id === 'C3').done, [5, 15, 30], 'dolan pencereler 5/15/30');
+for (let k = 59; k < 61; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });   // 60 dk kapanış −%1
+{ const { rowToStat } = require('../src/cardStore'); const c3 = st.since(0).map(rowToStat).find(r => r.symbol === 'CUSDT');
+  assert(c3.done === true && c3.partial === false && c3.fwd[60] && c3.fwd[240] === undefined, 'takip 60 dk: done, eksik değil, 240 yok: ' + JSON.stringify({ d: c3.done, p: c3.partial, f: Object.keys(c3.fwd) }));
+  assert(!st.openTracks().some(o => o.id === 'C3'), '60 dk sonra takip listesinden çıktı');
+  st.sweep(old + 10 * H); assert.strictEqual(st.since(0).map(rowToStat).find(r => r.symbol === 'CUSDT').partial, false, 'sweep tamamlanan kartı eksik saymaz'); }
 const feat = { rsi3: 90, rsi5: 91, rsi15: 85, rsi_1m: 93, rsi_3m: 90, rsi_5m: 91, rsi_15m: 85, rsi_1h: 80, rsi_4h: 70, pumpPct: 8, pumpMin: 70, pkLv: 'Günlük VWAP +2σ', pkLvDist: -0.12, vwD_sig: 2.1, vwW_sig: 1.3, vw90_pct: 2.4, trPct: -3.1, trMin: 18, trLv: '15dk EMA21', trEma: '15dk EMA21', fails: 'seviye', rsiOk: true, hits: 2 };
 st.addEvent({ id: 'E1', symbol: 'BUSDT', t: old, price: 2, dropT: old + 5 * MIN, dropMin: 5, card: false, cardGrade: null, feat, out: { 60: { low: -3.1, high: 0.2, close: -2 }, 240: { low: -5, high: 0.2, close: -4 } } });
 st.addEvent({ id: 'E2', symbol: 'BUSDT', t: recent, price: 2, dropT: recent + 5 * MIN, dropMin: 5, card: true, cardGrade: 2, feat, out: {} });
@@ -60,11 +68,13 @@ assert(!w.md.includes('Eski derece'), 'gradeOld olmayan eski kartlarda eski dere
 const dcsv = Z['tepeler.csv'];
 {
   const hd = dcsv.replace('\uFEFF', '').split('\n'); const hc = hd[0].trim().split(',');
-  // 25.11.2026: sona breadth20, dumping, q24h eklendi — önceki kolonlar aynı sırada, yeni 3 kolon en sonda
-  assert.deepStrictEqual(hc.slice(-3), ['breadth20', 'dumping', 'q24h'], 'tepeler.csv: son 3 kolon breadth20, dumping, q24h');
-  const hp = hc.slice(0, -3);
+  // 01.12.2026: sona derece v3 8 kolonu eklendi; 25.11.2026: breadth20, dumping, q24h hemen önlerinde — önceki kolonlar aynı sırada
+  const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
+  assert.deepStrictEqual(hc.slice(-G3C.length), G3C, 'tepeler.csv: son 8 kolon derece v3');
+  assert.deepStrictEqual(hc.slice(-3 - G3C.length, -G3C.length), ['breadth20', 'dumping', 'q24h'], 'tepeler.csv: breadth20, dumping, q24h derece v3 kolonlarından önce');
+  const hp = hc.slice(0, -3 - G3C.length);
   assert.deepStrictEqual(hp.slice(-8), ['atr2C15', 'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B'], 'tepeler.csv: atr2C15, sonra v3 kolonları sırayla'); assert.strictEqual(hp[hp.length - 9], 'dataVer');
-  assert(hd[1].replace(/\r?\n$/, '').endsWith(',,,,,,,,,,'), 'eski satırda atr2C15, 7 v3 kolonu ve yeni 3 kolon boş');
+  assert(hd[1].replace(/\r?\n$/, '').endsWith(',,,,,,,,,,,,,,,,,,'), 'eski satırda atr2C15, 7 v3 kolonu, 3 kolon ve derece v3 8 kolonu boş');
   assert(w.md.includes('v3 kurulum puanı (tepeler.csv, atr2C15') && w.md.includes('v3B = 1: v3S ≥ 4'), 'MD v3 sütun açıklaması');
   assert(w.md.includes("tepe high'ından ölçülür, ilk eşik; contPct 0 olduğundan 'devam' = sonraki mumda herhangi bir yeni high, tepenin ayakta kaldığı anlamına gelmez"), 'MD outcome notu');
   assert(w.md.includes('atr2C15 (en sonda; 1: giriş kapanışından 15 dk içinde 2×ATR(5m)% kadar düştü'), 'MD atr2C15 açıklaması');
@@ -74,14 +84,17 @@ assert(Z['temaslar.csv'].split('\n')[0].trim().split(',').slice(-2).join() === '
 {
   const L = Z['kartlar.csv'].trim().split('\n'), H = L[0].replace('\uFEFF', '').split(',');
   const { GRADE_COLS, BYPASS_COLS } = require('../src/exportData');
-  assert.deepStrictEqual(H.slice(-4), ['setup', 'setupS', 'setupPump', 'v3S'], 'kartlar.csv: kurulum 3 kolonu + v3S en sonda');
-  assert.deepStrictEqual(H.slice(-24, -20), BYPASS_COLS, 'kartlar.csv: yeni 4 kolon GRADE_COLS\'tan önce'); assert.deepStrictEqual(H.slice(-20, -4), GRADE_COLS);
+  // 01.12.2026: derece v3 8 kolonu en sonda; önceki tüm kolonlar aynı sırada önlerinde
+  const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
+  assert.deepStrictEqual(H.slice(-8), G3C, 'kartlar.csv: derece v3 8 kolonu en sonda');
+  assert.deepStrictEqual(H.slice(-12, -8), ['setup', 'setupS', 'setupPump', 'v3S'], 'kartlar.csv: kurulum 3 kolonu + v3S derece v3 kolonlarından önce');
+  assert.deepStrictEqual(H.slice(-32, -28), BYPASS_COLS, 'kartlar.csv: yeni 4 kolon GRADE_COLS\'tan önce'); assert.deepStrictEqual(H.slice(-28, -12), GRADE_COLS);
   assert(L.length === 3, 'iki kart satırı');
   const pick = (line, k) => line.split(',')[H.indexOf(k)];
   const rowOf = sym => L.slice(1).find(l => l.includes(sym));
   assert.strictEqual(pick(rowOf('AUSDT'), 'filterBypass'), '', 'eski kartta boş'); assert.strictEqual(pick(rowOf('AUSDT'), 'bypassBy'), '');
   assert.strictEqual(pick(rowOf('CUSDT'), 'filterBypass'), '1'); assert.strictEqual(pick(rowOf('CUSDT'), 'bypassBy'), 'sfp'); assert.strictEqual(pick(rowOf('CUSDT'), 'snapOk'), '0');
-  assert(w.md.includes('Filtre dışı kart: 1 (SFP 1 · patlama 0 · hareket 0); 60 dk sonra aşağı %100 (1); kayıtlı 1 kart'), 'MD filtre dışı satırı');
+  assert(w.md.includes('Filtre dışı kart: 1 (SFP 1 · patlama 0 · hareket 0 · kurulum 0); 60 dk sonra aşağı %100 (1); kayıtlı 1 kart'), 'MD filtre dışı satırı');
   assert(w.md.includes('- Filtre dışı kart (kartlar.csv'), 'Sütunlar açıklaması');
 }
 assert(Z['kartlar.csv'].trim().split('\n').length === 3 && Z['temaslar.csv'].includes('3dk EMA21'));
@@ -156,6 +169,20 @@ ok(`Dosyalar: ${w.files.map(f => f.name).join(', ')} (zip: ${Object.keys(Z).join
     const zs2 = createZipSet('dolu-devam', { maxBytes: 100e3 }); const e2 = zs2.entry('rapor.md', ''); await e2.write(rnd); await e2.write('son\n'); await e2.end();
     const n2 = (await zs2.finish()).flatMap(f => Object.keys(unzip(f.buf))); assert.deepStrictEqual(n2, ['rapor.md', 'rapor-2.md'], 'dolu devam parçası korunur: ' + n2.join(','));
     ok('zipWriter: sınırda bölünüp devam parçası boş kalan girdi için boş …-2.md eklenmez; dolu devam parçası korunur'); }
+
+// ── 4b) Varsayılan zip sınırı: her parça < 30 MB (ölçekli: sıkışmayan veri, küçük maxBytes) ──
+{
+  const Z = require(`${REPO}/src/zipWriter`), crypto = require('crypto');
+  assert(Z.ZIP_MAX_BYTES < Z.ZIP_HARD_LIMIT && Z.ZIP_HARD_LIMIT === 30e6, 'varsayılan sınır 30 MB altında');
+  assert(fs.readFileSync(`${REPO}/src/weeklyReport.js`, 'utf8').includes('?? ZIP_MAX_BYTES') && fs.readFileSync(`${REPO}/src/exportData.js`, 'utf8').includes('maxZipBytes = ZIP_MAX_BYTES'), 'haftalık ve dışa aktarma aynı sabiti kullanır');
+  const MAX = 2e6;                                    // ölçek: 28e6 yerine 2e6; pay (başlık+kuyruk+dilim) sabit, 0,5 MB altı
+  const zs = Z.createZipSet('sinir', { maxBytes: MAX });
+  for (const nm of ['a.csv', 'b.csv']) { const e = zs.entry(nm, 'h\n'); for (let i = 0; i < 40; i++) await e.write(crypto.randomBytes(100000).toString('base64') + '\n'); await e.end(); }
+  const fl = await zs.finish();
+  assert(fl.length >= 3 && fl.every(f => fs.statSync(f.path).size < MAX + 0.5e6), 'parçalar sınır + pay altında: ' + fl.map(f => fs.statSync(f.path).size));
+  fl.cleanup();
+  ok('Zip sınırı: sıkışmayan veride her parça maxBytes + 0,5 MB altı; varsayılan 28 MB (pay 2 MB) → hepsi < 30 MB');
+}
 
 // ── 5) Zip diskte: açılır, buf getter, cleanup, bölme ──
 {
