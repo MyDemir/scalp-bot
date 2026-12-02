@@ -512,8 +512,8 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   // MD: eski derece satırı + yeni kurulum grupları
   const md = cols[true].w.md;
   assert(/Eski derece \(MACD 5m, Stoch 5m ve 3dk RSI şartsız, gradeOld; 1 kart\): 🔴 \d+ · 🔴🔴 \d+ · 🔴🔴🔴 \d+ · 🔴🔴🔴🔴 \d+/.test(md), 'MD gradeOld satırı');
-  assert(/v2 derece \(gradeV2; derece v3 kartlarında eski v2 formülü, 1 kart\): 🔴 \d+ · 🔴🔴 \d+ · 🔴🔴🔴 \d+ · 🔴🔴🔴🔴 \d+/.test(md), 'MD gradeV2 satırı');
-  assert(md.includes('gradeVer 3 (01.12.2026') && md.includes('g_rsiShort (3dk, 5dk ve 15dk RSI'), 'MD derece v3 açıklaması');
+  assert(/v2 derece \(gradeV2; derece v3 kartlarında yeni 3 şart olmadan, 1 kart\): 🔴 \d+ · 🔴🔴 \d+ · 🔴🔴🔴 \d+ · 🔴🔴🔴🔴 \d+/.test(md), 'MD gradeV2 satırı');
+  assert(md.includes('gradeVer 3 (02.12.2026 kullanıcı kararı: eski şartlar + yeni 3 şart): 1 + g_sep + g_h1 + g_r15 + g_atr + g_macd + g_stoch + g_rsi3hi') && md.includes('g_rsiShort (3dk, 5dk ve 15dk RSI'), 'MD derece v3 açıklaması');
   assert(md.includes('| MACD 5m zayıf') && md.includes('| Stoch 5m aşağı'), 'MD kurulum grupları');
   assert(md.includes('Derece alanları') && md.includes('doğruluk sütunları'), 'MD sütun açıklaması');
   // /disaaktar aynı sıra

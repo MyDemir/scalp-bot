@@ -109,15 +109,15 @@ const GRADE_FLAGS = [
   ['g_stoch', () => '5dk Stoch RSI aşağı kesişim'],
   ['g_rsi3hi', c => `3dk RSI ≥ ${c.cfgGradeRsi3m ?? 90}`],
 ];
-/** Derece v3 (gradeVer ≥ 3, 01.12.2026) şart bayrakları; eşikler kayıttaki cfgGrade* (yoksa varsayılan) */
+/** Derece v3 (gradeVer ≥ 3): eski (v2) bayrakların hepsi + yeni 3 şart; eşikler kayıttaki cfgGrade* (yoksa varsayılan) */
 const GRADE3_FLAGS = [
-  ['g_h1', () => '1s RSI bandında'],
+  ...GRADE_FLAGS,
   ['g_rsiShort', c => `RSI 3/5/15dk ≥${c.cfgGradeRsiShort ?? 90}`],
   ['g_emaBand', c => `EMA21 %${c.cfgGradeEmaMin ?? 6}–${c.cfgGradeEmaMax ?? 10}`],
   ['g_vwap', c => `VWAP ≥${c.cfgGradeVwapSigma ?? 1.5}σ`],
 ];
 const isV3 = c => isNum(c?.gradeVer) && Number(c.gradeVer) >= 3;
-/** Derece şart bayrakları (gradeAudit): gradeVer ≥ 3 → v3'ün 4 bayrağı, değilse v2 bayrakları: [{ key, label, ok }]; kayıtta yoksa boş. */
+/** Derece şart bayrakları (gradeAudit): gradeVer ≥ 3 → v2 bayrakları + yeni 3 bayrak, değilse v2 bayrakları: [{ key, label, ok }]; kayıtta yoksa boş. */
 function gradeFlags(c) {
   const defs = isV3(c) ? GRADE3_FLAGS : GRADE_FLAGS;
   if (!c || !defs.some(([k]) => k in c)) return [];

@@ -199,14 +199,16 @@ function checklist(snap, s) {
 }
 
 /**
- * Derece şartları. v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı; 02.12.2026 düzeltmesi: 1s RSI şartı ve kaçak pompa tavanı kalır) —
- *   h1:       1s RSI gradeRsi1h (80) – gradeRsi1hMax (88) bandında (v2'deki şartın aynısı)
- *   rsiShort: 3m, 5m VE 15m RSI ≥ gradeRsiShort (90)
- *   emaBand:  3m, 5m VE 15m EMA21 uzaklığı gradeEmaMin (6) ≤ % ≤ gradeEmaMax (10)
- *   vwap:     günlük VWAP σ konumu (snap.vwap.pos = kartlardaki vwapSigma, yuvarlanmamış) ≥ gradeVwapSigma (1.5)
- * Kaçak pompa (1s ≥ gradeRsi1hMax ya da 4s ≥ gradeRsi4hMax) → en fazla gradeRunawayMax (2), v3'te de.
- * Eski (v2) şartlar kayıt için hesaplanmaya devam eder (g_*; gradeV2 / gradeOld kayıttan yeniden kurulabilsin):
- *   sep (3m/5m ayrışma ≥ sepPct2) · h1 (1s RSI gradeRsi1h–gradeRsi1hMax) · r15 · atr · macd · stoch · rsi3hi · runaway.
+ * Derece şartları. v3 (gradeVer 3; 02.12.2026 kullanıcı kararı, kesin): v2 formülü AYNEN + yeni 3 şart.
+ *   derece = min(4, 1 + sep + h1 + r15 + atr + macd + stoch + rsi3hi + rsiShort + emaBand + vwap)
+ *   Eski (v2) şartlar: sep (3m/5m ayrışma ≥ sepPct2) · h1 (1s RSI gradeRsi1h–gradeRsi1hMax) · r15 (15dk RSI ≥ gradeRsi15m)
+ *     · atr (5dk ATR% ≥ gradeAtr5Pct) · macd (5dk MACD zayıflıyor) · stoch (5dk Stoch RSI aşağı kesişim) · rsi3hi (3dk RSI ≥ gradeRsi3m).
+ *   Yeni 3 şart:
+ *     rsiShort: 3m, 5m VE 15m RSI ≥ gradeRsiShort (90)
+ *     emaBand:  3m, 5m VE 15m EMA21 uzaklığı gradeEmaMin (6) ≤ % ≤ gradeEmaMax (10)
+ *     vwap:     günlük VWAP σ konumu (snap.vwap.pos = kartlardaki vwapSigma, yuvarlanmamış) ≥ gradeVwapSigma (1.5)
+ * Kaçak pompa (1s ≥ gradeRsi1hMax ya da 4s ≥ gradeRsi4hMax) → en fazla gradeRunawayMax (2); seviye yoksa en fazla gradeNoLevelMax (3).
+ * gradeV2 = yeni 3 şart olmadan aynı formül (kayıt/kıyas); gradeOld anlamı değişmedi.
  *   v2 notu: 18–20.10'da tepe adayıyla eşleşen 374 kartta ATR şartıyla derece 4: 28 kart (6 coin) %75 aşağıda;
  *   kaçak pompada (1s ≥ 88 / 4s ≥ 80) 3 şartlı kartlar 60 dk sonra yalnız %27–39 aşağıdaydı.
  */
@@ -235,14 +237,14 @@ function gradeConds(snap, s) {
 
 const capLevel = (snap, s, g) => (!snap.level ? Math.min(g, s.gradeNoLevelMax ?? 3) : g);
 
-/** v3 derece, şart bayrakları verilmiş olarak: 1 + h1 + rsiShort + emaBand + vwap (en fazla 4); kaçak pompa ve seviye tavanı aynen. */
+/** v3 derece, şart bayrakları verilmiş olarak: eski (v2) şartlar + yeni 3 şart (en fazla 4); kaçak pompa ve seviye tavanı aynen. */
 function gradeFrom(snap, s, c) {
-  let g = Math.min(4, 1 + c.h1 + c.rsiShort + c.emaBand + c.vwap);
+  let g = Math.min(4, 1 + c.sep + c.h1 + c.r15 + c.atr + c.macd + c.stoch + c.rsi3hi + c.rsiShort + c.emaBand + c.vwap);
   if (c.runaway) g = Math.min(g, s.gradeRunawayMax ?? 2);
   return capLevel(snap, s, g);
 }
 
-/** v2 derece (gradeVer 2 formülü; yalnız kayıt/kıyas): 1 + sep+h1+r15+atr+macd+stoch+rsi3hi, kaçak pompa ve seviye tavanı. */
+/** v2 derece (gradeV2; yeni 3 şart olmadan, yalnız kayıt/kıyas): 1 + sep+h1+r15+atr+macd+stoch+rsi3hi, kaçak pompa ve seviye tavanı. */
 function gradeV2From(snap, s, c) {
   let g = Math.min(4, 1 + c.sep + c.h1 + c.r15 + c.atr + c.macd + c.stoch + c.rsi3hi);
   if (c.runaway) g = Math.min(g, s.gradeRunawayMax ?? 2);
@@ -283,7 +285,7 @@ function gradeAudit(snap, s) {
 }
 
 /**
- * RSI şartından bağımsız derece (1–4), v3 formülü.
+ * RSI şartından bağımsız derece (1–4), v3 formülü (eski şartlar + yeni 3 şart).
  * Direnç yoksa (fiyat keşfi) en fazla gradeNoLevelMax (3) — 18–20.10'da direnç yokken 3 şart %60 aşağıda ve
  * 60 dk'da önce medyan +%5.6 yükseldi (direnç varken %77 / +%1.3). SFP kartı da aynı kırpmaya tabidir
  * (seviyesiz SFP en fazla gradeNoLevelMax).

@@ -251,7 +251,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 25 ayar (derece v3: 🏅 Derece 9 ayar; yalnız v2 kaydına giren eski derece anahtarları gizli); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 30 ayar (derece v3: 🏅 Derece 14 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -261,9 +261,9 @@ const results = []; const ok = s => results.push('✅ ' + s);
       await waitFor(() => tg.edits.length > n0, 3000, 'bölüm ' + id);
       const bt = tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data));
       nBtn += bt.length;
-      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['gradeRsi1h', 'gradeRsi1hMax', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax', 'gradeRunawayMax', 'sepPct2'], 'derece v3 menüsü');
+      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax', 'gradeRunawayMax'], 'derece v3 menüsü');
     }
-    assert.strictEqual(nBtn, 25, 'menüde 25 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 30, 'menüde 30 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
