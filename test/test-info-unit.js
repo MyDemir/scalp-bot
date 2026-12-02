@@ -620,7 +620,7 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   const st = createSettings({ file: f }); st.load(); const v = st.get();
   assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
   assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
-  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 29, 'menüde 29 ayar (gradeRunawayMax çıktı)'); fs.unlinkSync(f);
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 29, 'menüde 29 ayar'); fs.unlinkSync(f);
   ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 30 ayar'); }
 
 console.log(R.join('\n'));
