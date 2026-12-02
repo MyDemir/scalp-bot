@@ -129,13 +129,11 @@ function formatCard(card, s, opt = {}) {
     card.news.filter(n => !shownNews.has(n)).map(n => `• ${esc(n)}`));
 
   if (snap.grade > 0) {
-    // Derece v3 = eski (v2) şartlar aynen + yeni 3 şart (3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ); kaçak pompa ve direnç tavanı
+    // Derece v4 = 10 şartın sağlanan sayısı (3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ dahil); tavan yok
     const gc = gradeConds(snap, s), m = b => (b ? '✅' : '▫️');
-    const raw = Math.min(4, 1 + gc.sep + gc.h1 + gc.r15 + gc.atr + gc.macd + gc.stoch + gc.rsi3hi + gc.rsiShort + gc.emaBand + gc.vwap);
-    const cap = raw > snap.grade ? (gc.runaway ? 'kaçak pompa' : !snap.level && !T.sfp ? 'direnç yok' : null) : null;
     const sp = snap.sepPct || {}, rs = snap.rsi || {}, vp = snap.vwap?.pos;
     const tfs = ['3m', '5m', '15m'], dk = tf => tf.replace('m', 'dk');
-    sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}${cap ? ` · ${cap} → en fazla ${snap.grade}` : ''}`, [
+    sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}`, [
       `${m(gc.sep)} EMA21 ayrışma: 3dk ${ps(sp['3m'], 1)} · 5dk ${ps(sp['5m'], 1)} (≥ %${s.sepPct2 ?? 3})`,
       `${m(gc.h1)} 1s RSI ${f1(snap.conf?.h1)} (${s.gradeRsi1h ?? 80}–${s.gradeRsi1hMax ?? 88})`,
       `${m(gc.r15)} 15dk RSI ${f1(rs['15m']?.v)} (≥ ${s.gradeRsi15m ?? 85})`,
