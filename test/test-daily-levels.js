@@ -79,3 +79,36 @@ const png = chart.renderChart({ symbol: '1000BONKUSDT', candles: h1, tf: '1h', l
 assert(png && png.length > 20000);
 fs.writeFileSync(require('./_tmp') + '/chart-daily.png', png);
 console.log('\n✅ Günlük geniş Fib (tepe 0.0134 → dip 0.00222, 0.236 = ' + f236.toPrecision(4) + ' — kırmızı bölgenin içinde); eski destek → direnç bölgesi ' + z.touches + ' temasla; düşen trend çizgisi bugün ' + tl.value.toPrecision(4) + '; grafik çizildi (chart-daily.png)');
+
+// ── 4) Kart Detay: "🧱 Majör direnç (eski destek)" satırı — fiyatın üstündeki, ≥ 2 kez destek olmuş en yakın bölge ──
+{ const { formatCard, toPlain } = require(`${REPO}/src/infoCard`); const cfg = require(`${REPO}/src/config`);
+  const R = v => ({ '1m': { v }, '3m': { v }, '5m': { v }, '15m': { v } });
+  const snap0 = { rsi: R(92), rsiOk: true, ok: true, hits: 3, price, windows: [60, 15], check: { score: 1, total: 8, items: [] },
+    level: { name: '4h tepe', value: price * 1.003, dist: -0.3, zone: 'near', kind: 'swing' }, grade: 2 };
+  const fc = sn => toPlain(formatCard({ id: 'X-1', symbol: 'XUSDT', seq: 1, t: t0 + 399 * DAY, price, snap: { ...snap0, ...sn }, news: [], tags: [], trig: {} }, cfg.info).details);
+  const flips = all.filter(x => x.kind === 'zone' && x.zoneInfo.loN >= 2 && x.value > price).sort((a, b) => a.value - b.value);
+  assert(flips.length, 'senaryoda destekten dirence dönmüş bölge var');
+  const m = flips[0], d = fc({ levels: all });
+  const line = d.split('\n').find(l => l.startsWith('🧱 Majör direnç (eski destek):'));
+  assert(line, 'majör direnç satırı yok:\n' + d);
+  assert(line.includes(`${m.zoneInfo.loN} kez destek`) && line.includes('yukarıda') && /haftalık|günlük/.test(line), line);
+  const ust = d.split('\n').find(l => l.startsWith('Üstteki dirençler:')) || '';
+  assert(!ust.includes(`${m.name} ${m.value}`), 'majör bölge Üstteki dirençler listesinde tekrar edilmez: ' + ust);
+  // destek olmamış (loN < 2) ya da fiyatın altındaki bölge majör sayılmaz
+  const noFlip = all.map(x => (x.kind === 'zone' ? { ...x, zoneInfo: { ...x.zoneInfo, loN: 1 } } : x));
+  assert(!fc({ levels: noFlip }).includes('🧱 Majör direnç'), 'loN < 2 iken satır yok');
+  assert(!fc({ levels: [] }).includes('🧱 Majör direnç'), 'seviye yokken satır yok');
+  // gösterilen direnç zaten o bölgeyse tekrar yazılmaz
+  const only = all.filter(x => !(x.kind === 'zone' && x.zoneInfo.loN >= 2) || x === m);
+  assert(fc({ levels: only }).includes('🧱 Majör direnç') && !fc({ levels: only, level: { ...m, zone: 'near' } }).includes('🧱 Majör direnç'), 'gösterilen direnç bölgesi tekrar yazılmaz');
+  console.log('✅ Kart Detay majör direnç satırı: ' + line); }
+
+// ── 5) majorFlipZone: %50 sınırı FİYATTAN ölçülür (kartta yazan uzaklıkla aynı taban); loN < 2 ve gösterilen direnç hariç ──
+{ const z = (v, loN, weekly = false) => ({ name: weekly ? 'Haftalık bölge' : 'Günlük bölge', value: v, kind: 'zone', zoneInfo: { lo: v, hi: v * 1.01, loN, hiN: 0, touches: loN, weekly, last: t0 } });
+  assert.strictEqual(L.majorFlipZone([z(160, 3)], 100), null, '%60 yukarıdaki bölge (seviyeye göre −%37.5) sınır dışı');
+  assert.strictEqual(L.majorFlipZone([z(140, 3)], 100).value, 140, '%40 yukarıdaki bölge seçilir');
+  assert.strictEqual(L.majorFlipZone([z(140, 3), z(120, 2), z(110, 1)], 100).value, 120, 'loN ≥ 2 olan en yakın');
+  assert.strictEqual(L.majorFlipZone([z(90, 3)], 100), null, 'fiyatın altındaki bölge değil');
+  assert.strictEqual(L.majorFlipZone([z(120, 3, false), z(120, 2, true)], 100).zoneInfo.weekly, true, 'aynı değerde haftalık önce');
+  assert.strictEqual(L.majorFlipZone([z(120, 3)], 100, { exclude: { name: 'Günlük bölge', value: 120 } }), null, 'gösterilen direnç hariç');
+  console.log('✅ majorFlipZone: %50 sınırı fiyattan, loN ≥ 2, en yakın, haftalık önce, gösterilen direnç hariç'); }
