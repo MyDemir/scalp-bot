@@ -6,6 +6,7 @@
 
 const { formatCard, summaryText, esc, px, pct, dayTime } = require('./infoCard');
 const { evaluate, circles } = require('./infoEngine');
+const { coinDiag } = require('./coinDiag');
 const { classTable, nLabel, median, touchText } = require('./infoStats');
 const { rowToStat } = require('./cardStore');
 const { dropText, teyitText, createTeyitAcc, slimDrop } = require('./eventLog');
@@ -53,7 +54,7 @@ function createHeavyLock({ blocked = () => false } = {}) {
 
 // buildWeekly(opts) / buildExports(days, now, opts): /haftalik ve /disaaktar üreticisi (infoBot: alt süreçte, src/reportRunner.js);
 // verilmezse bu süreçte yerel çağrı (testler)
-function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, buildExports: buildExportsFn = null }) {
+function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, vol24 = null, buildExports: buildExportsFn = null }) {
   const defs = settings.defs;
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
@@ -248,7 +249,7 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
 /ayarlar — ayarları gör / butonlarla değiştir
 /ayar anahtar değer — tek ayarı değiştir (ör. <code>/ayar rsiMin 95</code>) · <code>/ayar sifirla</code>
 /ayar liste — (yönetici) menüde olmayanlar dahil tüm ayarlar ve güncel değerleri
-/coin ETH — coinin anlık durumu (şart aranmaz)
+/coin ETH — coinin anlık durumu + kart şartları (neden kart yok)
 /sustur [ETH [dk]] — argümansız: susturulanlar · ETH [dk]: sustur (varsayılan 60 dk) · ETH 0: susturmayı aç
 /takip [ETH] — takip listesi / ekle-çıkar (takip edilenlerin kartları sesli gelir)
 /gecmis ETH [adet] — coinin son kartları ve sonrasında fiyat
@@ -304,7 +305,12 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       const sym = normSym(args);
       if (!sym) return 'Kullanım: /coin ETH';
       const sr = getSeries(sym);
-      if (!sr) return `${esc(sym)} izlenmiyor (hacim filtresi dışında ya da yok).`;
+      if (!sr) {
+        const v = vol24 ? vol24(sym) : undefined;
+        const min = settings.get().minVolumeM;
+        if (Number.isFinite(v)) return `${esc(sym)} izlenmiyor: 24s hacim ${(v / 1e6).toFixed(1)} M $ < minVolumeM ${min} M $.`;
+        return `${esc(sym)} izlenmiyor (hacim filtresi dışında ya da yok).`;
+      }
       if (!sr.ready()) return `${esc(sym)} için veri henüz hazır değil.`;
       const s = settings.get();
       const snap = evaluate(sr, s, ctx(), true);
@@ -316,7 +322,22 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       const out = formatCard(card, s, { now: Date.now() });
       details?.set(card.id, out.details);
       const photo = chartFor ? chartFor(sym, snap.level, snap.levels || []) : null;
-      return photo ? { ...out, photo } : out;
+      // İkinci mesaj: kart şartları özeti (yalnız okur; kart/derece mantığı değişmez)
+      let more;
+      try {
+        const now = Date.now();
+        const mu = settings.mutedList(now).find(([k]) => k === sym);
+        let lastCard = null;
+        const lg = tracker.log(sym);
+        if (lg.length) lastCard = lg[lg.length - 1];
+        else { try { const r = store?.cardsBy?.({ symbol: sym, kind: 'card', limit: 1 })?.[0]; if (r) lastCard = { t: r.t, seq: r.seq ?? r.no }; } catch { /* kayıt okunamadı */ } }
+        more = [coinDiag({
+          sym, sr, snap, s, tracker, now, muted: Boolean(mu), mutedUntil: mu ? mu[1] : null, followed: settings.isFollowed(sym), lastCard,
+          topics: { kart: settings.topic('kart'), kart3: settings.topic('kart3') }, vol24: vol24 ? vol24(sym) : null,
+        })];
+      } catch (err) { console.error(`[COIN] kart şartları özeti hazırlanamadı: ${err?.message || err}`); }
+      const res = photo ? { ...out, photo } : out;
+      return more ? { ...res, more } : res;
     },
 
     sustur: async (args, msg) => {
@@ -571,7 +592,7 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
   const MENU = [
     ['ayarlar', 'Ayar menüsü (bölümler → ayar → −/+)'],
     ['panel', '🌐 Canlı Web Paneli bağlantısı ve durum'],
-    ['coin', 'Coinin anlık durumu + grafik · örn. /coin ETH'],
+    ['coin', 'Coinin anlık durumu + kart şartları (neden kart yok) · örn. /coin ETH'],
     ['yardim', 'Komutlar ve derece dairelerinin anlamı'],
     ['durum', 'Bot durumu: izlenen coin, bağlantı, kart sayısı'],
     ['gecmis', 'Coinin son kartları ve sonrasında fiyat · örn. /gecmis ETH'],

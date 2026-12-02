@@ -72,7 +72,7 @@ async function runReport(name, args = '') {
   if (typeof fn !== 'function') return { text: 'Bot motoru henüz hazır değil.' };
   const safeArgs = name === 'takip' || name === 'sessiz' || name === 'durum' ? '' : String(args || '').slice(0, 60);
   const out = await fn(safeArgs, { from: {}, chat: {} });
-  if (out && typeof out === 'object') return { text: String(out.text || ''), photo: Buffer.isBuffer(out.photo) ? out.photo : null };
+  if (out && typeof out === 'object') return { text: String(out.text || '') + (Array.isArray(out.more) && out.more.length ? '\n\n' + out.more.join('\n\n') : ''), photo: Buffer.isBuffer(out.photo) ? out.photo : null };
   return { text: String(out ?? '') };
 }            // haftalık rapor işi (main'de kurulur)
 
@@ -810,7 +810,7 @@ async function main() {
   // Ağır raporlar (haftalık, /haftalik, /disaaktar) ayrı, bellek sınırlı alt süreçte (src/reportRunner.js): rapor OOM olursa bot yaşar
   const weeklyInWorker = opts => runInWorker('weekly', opts);
   const exportsInWorker = (days, now, opts = {}) => runInWorker('export', { days, now, base: opts.base, flow: Boolean(flow && flow.enabled()) });
-  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock,
+  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock, vol24: sym => vols24.get(sym),
     buildWeekly: weeklyInWorker, buildExports: exportsInWorker, chartFor: (sym, level, levels = []) => {
     const sr = series.get(sym), s0 = settings.get();
     if (!sr || !s0.chart) return null;

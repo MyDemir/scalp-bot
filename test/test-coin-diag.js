@@ -1,0 +1,101 @@
+'use strict';
+// /coin ikinci mesajı: kart şartları özeti (src/coinDiag.js) — saf fonksiyon, sentetik seri
+const REPO = require('path').resolve(__dirname, '..'); const assert = require('assert');
+const { Series } = require(`${REPO}/src/series`); const eng = require(`${REPO}/src/infoEngine`);
+const cfg = require(`${REPO}/src/config`); const { coinDiag } = require(`${REPO}/src/coinDiag`);
+const { gen, agg, MIN } = require('./gen');
+const R = []; const ok = x => R.push('✅ ' + x);
+
+function mkSeries(name, pumps) {
+  const D = 1440, start = Date.UTC(2026, 0, 1), days = 42;
+  const m1 = gen({ seed: 21, days, start, p0: 100, pumps });
+  const T0 = start + (days * D - 60) * MIN;
+  const S = new Series(name);
+  for (const [tf, m] of Object.entries({ '1d': 1440, '4h': 240, '1h': 60, '15m': 15, '5m': 5, '3m': 3 })) S.seed(tf, agg(m1, m * MIN, T0));
+  S.seed('1m', m1.filter(c => c.t < T0).slice(-240));
+  return { S, now: T0 };
+}
+const pumped = mkSeries('PUMPUSDT', [{ at: 41 * 1440 - 300, len: 340, rate: 0.0011, vol: 3, dumpLen: 0 }]);
+const flat = mkSeries('FLATUSDT', []);
+const base = { ...cfg.info, levelRequired: false, sepRequired: false, confRequired: false, macdRequired: false };
+const run = (x, s, extra = {}) => {
+  const snap = eng.evaluate(x.S, s, {}, true);
+  const tracker = extra.tracker || eng.createTracker();
+  const html = coinDiag({ sym: x.S.symbol, sr: x.S, snap, s, now: x.now, topics: {}, ...extra, tracker });
+  return { snap, html, tracker };
+};
+
+// (i) RSI şartı tutmayan coin
+{
+  const s = { ...base, rsiMin: 99, minTFs: 3 };
+  const { snap, html } = run(flat, s);
+  assert(!snap.rsiOk && !snap.ok);
+  const head = html.split('\n')[2];
+  assert(/kart ÇIKMAZ/.test(head) && /RSI/.test(head), head);
+  assert(/❌ RSI:/.test(html) && /Hesaplanan derece/.test(html) && /0 \(RSI şartı tutmuyor\)/.test(html));
+  ok('RSI şartı tutmayan coin: özet "kart ÇIKMAZ — neden: şart: RSI"; kart derecesi 0');
+}
+
+// (ii) şartlar tutuyor + seri aktif + derece ≤ maxGrade
+const sOk = { ...base, rsiMin: 40, minTFs: 1 };
+let okRes;
+{
+  const snap0 = eng.evaluate(pumped.S, sOk, {}, true);
+  assert(snap0.ok, 'pompa serisinde şartlar tutmalı: ' + JSON.stringify(snap0.fails));
+  const free = run(pumped, sOk);
+  assert(/Şartlar sağlanıyor — sonraki 3m\/5m\/15m kapanışında/.test(free.html), 'seri yokken kart çıkabilir: ' + free.html.split('\n')[2]);
+  const tracker = eng.createTracker();
+  tracker.commit('PUMPUSDT', snap0, sOk);
+  const mg = tracker.maxGrade('PUMPUSDT');
+  assert(tracker.active('PUMPUSDT') && mg >= snap0.grade);
+  okRes = run(pumped, sOk, { tracker, lastCard: { t: pumped.now - 7 * MIN, seq: 3 } });
+  const head = okRes.html.split('\n')[2];
+  assert(/kart ÇIKMAZ/.test(head) && /seri sürüyor/.test(head), head);
+  assert(/❌ Seri kuralı/.test(okRes.html) && /Son kart: #3 · .* TSİ \(7 dk önce\) · seri sürüyor/.test(okRes.html), 'son kart satırı');
+  ok(`Seri aktif ve derece ${snap0.grade} ≤ serideki en yüksek ${mg}: seri kuralı engel; son kart satırı`);
+}
+
+// (iii) susturulmuş
+{
+  const until = pumped.now + 30 * MIN;
+  const { html } = run(pumped, sOk, { muted: true, mutedUntil: until });
+  assert(/kart ÇIKMAZ — neden: PUMPUSDT susturulmuş/.test(html) && /❌ Susturma: açık/.test(html), html.split('\n')[2]);
+  ok('Susturulmuş coin: susturma ilk engel, bitiş saati yazılı');
+}
+
+// (iv) derece satırları gradeOf/gradeConds ile tutarlı
+{
+  for (const x of [pumped, flat]) {
+    const { snap, html } = run(x, sOk);
+    const c = eng.gradeConds(snap, sOk);
+    const keys = ['sep', 'h1', 'r15', 'atr', 'macd', 'stoch', 'rsi3hi', 'rsiShort', 'emaBand', 'vwap'];
+    const n = keys.filter(k => c[k]).length;
+    const sect = html.split('<b>Derece v3</b>\n')[1].split('\n\n')[0].split('\n');
+    assert.strictEqual(sect.slice(0, 10).filter(l => l.startsWith('✅')).length, n, 'şart ✅ sayısı');
+    const g = eng.gradeOf(snap, sOk);
+    assert(sect.some(l => l.includes(`Hesaplanan derece: <b>${g}</b> (1 + ${n} şart`)), 'hesaplanan derece ' + g);
+    let exp = Math.min(4, 1 + n);
+    if (c.runaway) exp = Math.min(exp, sOk.gradeRunawayMax ?? 2);
+    if (!snap.level) exp = Math.min(exp, sOk.gradeNoLevelMax ?? 3);
+    assert.strictEqual(g, exp);
+    if (!snap.level) assert(/direnç yok → en fazla/.test(html));
+    if (c.runaway) assert(/kaçak pompa/.test(html));
+  }
+  ok('Derece satırları: ✅ sayısı gradeConds ile, hesaplanan derece gradeOf ile (tavanlar dahil) tutarlı');
+}
+
+// (v) uzunluk ve HTML kaçışı
+{
+  const snap = eng.evaluate(pumped.S, sOk, {}, true);
+  snap.level = { name: '<i>X</i> & Y', value: 1, dist: -0.5, kind: 'x' };
+  const html = coinDiag({ sym: 'A<B>&USDT', sr: pumped.S, snap, s: { ...sOk, levelRequired: true }, tracker: eng.createTracker(), now: pumped.now, topics: {} });
+  assert(html.length <= 3900, 'uzunluk ' + html.length);
+  assert(!/A<B>/.test(html) && html.includes('A&lt;B&gt;&amp;USDT') && !html.includes('<i>X</i>') && html.includes('&lt;i&gt;X&lt;/i&gt; &amp; Y'));
+  const tags = html.match(/<\/?[a-z]+>/g) || [];
+  const cnt = t => tags.filter(x => x === t).length;
+  assert.strictEqual(cnt('<b>'), cnt('</b>')); assert.strictEqual(cnt('<i>'), cnt('</i>'));
+  ok(`Çıktı ${html.length} karakter (≤ 3900), dış metin kaçışlı, etiketler dengeli`);
+}
+
+console.log(R.join('\n'));
+console.log('\n--- ÖRNEK ÇIKTI (seri aktif, derece ≤ serideki en yüksek) ---\n' + okRes.html);

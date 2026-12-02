@@ -315,7 +315,14 @@ const results = []; const ok = s => results.push('✅ ' + s);
   tg.command(CHAT, USER, '/coin pump');
   await waitFor(() => tg.sent.some(m => m.text && m.text.includes('Anlık durum')), 3000, '/coin');
   assert(tg.sent.find(m => m.text && m.text.includes('Anlık durum')).method === 'sendPhoto', '/coin grafikli');
-  ok('/coin PUMP — anlık durum kartı (şart aranmadan) geldi');
+  await waitFor(() => tg.sent.some(m => m.text && m.text.includes('PUMPUSDT kart şartları')), 3000, '/coin kart şartları');
+  { const ci = tg.sent.findIndex(m => m.text && m.text.includes('Anlık durum')), di = tg.sent.findIndex(m => m.text && m.text.includes('PUMPUSDT kart şartları'));
+    assert(di > ci && ci >= 0, 'kart şartları mesajı kartın ARDINDAN geldi'); assert(/Şu an: |Şartlar sağlanıyor/.test(tg.sent[di].text) && /Derece v3/.test(tg.sent[di].text)); }
+  // izlenmeyen coin: hacim bilgisi
+  { const k = tg.sent.length; tg.command(CHAT, USER, '/coin lowusdt');
+    await waitFor(() => tg.sent.length > k, 3000, '/coin izlenmeyen');
+    assert(/izlenmiyor/.test(tg.sent[k].text), tg.sent[k].text); }
+  ok('/coin PUMP — anlık durum kartı (şart aranmadan) + ikinci mesaj "kart şartları" geldi; izlenmeyen coin yanıtı');
 
   tg.click(CHAT, ADMIN, 'm:PUMPUSDT');
   await waitFor(() => tg.answers.length >= 5, 3000, 'sustur');

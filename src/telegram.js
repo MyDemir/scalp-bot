@@ -605,6 +605,9 @@ async function handleUpdate(u) {
   const thread = msg.is_topic_message ? msg.message_thread_id : null;   // yanıt, komutun yazıldığı konuya
   if (typeof reply === 'object') enqueue('reply', msg.chat.id, reply.text, { ...(reply.keyboard ? { keyboard: reply.keyboard } : {}), ...(reply.photo ? { photo: reply.photo } : {}), ...(thread ? { thread } : {}) });
   else enqueue('reply', msg.chat.id, reply, thread ? { thread } : {});
+  if (typeof reply === 'object' && Array.isArray(reply.more)) {
+    for (const extra of reply.more) if (extra) enqueue('reply', msg.chat.id, String(extra), thread ? { thread } : {});
+  }
 }
 
 async function pollLoop() {
