@@ -4,8 +4,8 @@
  * İstatistik verisini CSV olarak dışa aktarma — kendi analizin için (Excel / Google Sheets / Python).
  *   tepeler.csv  : tepe defteri (src/eventLog.js) — her satır bir pompa tepe adayı (outcome: düştü / devam / yatay); kartlı/kartsız,
  *                  tepe anındaki tüm göstergeler (RSI 3/5/15dk/1s/4s, EMA21 uzaklıkları, MACD, Stoch, VWAP σ,
- *                  hacim katları, alış %, seviye, kontrol listesi, eksik şartlar …) + 5/15/60/240 dk sonrası
- *   kartlar.csv  : gönderilen kartlar + kart anındaki göstergeler + 15/60/240 dk sonrası
+ *                  hacim katları, alış %, seviye, kontrol listesi, eksik şartlar …) + 5/15/30/60 dk sonrası (240 kolonu boş, 02.12.2026)
+ *   kartlar.csv  : gönderilen kartlar + kart anındaki göstergeler + 5/15/30/60 dk sonrası (fwd_240_* kolonu kalır, 02.12.2026'dan beri boş)
  *   temaslar.csv : seviye tepkisi (src/levelTouch.js) — dirence temas + 60 dk sonrası, dibin indiği EMA21
  *   dipler.csv   : dip defteri (src/dipLog.js) — düşüşteki dip adayları (döndü / devam / yatay), kayıt varsa
  *   destekler.csv: destek teması (src/supportTouch.js) — desteğe üstten temas + 60 dk sonrası, kayıt varsa
@@ -18,7 +18,7 @@
  * Çıktı zip (tepeler.csv · kartlar.csv · temaslar.csv · akis.csv) — haftalarca veride bile bellek şişmez.
  */
 
-const { rowToStat, rowToTouch, PATH_COLS, pathRow } = require('./cardStore');
+const { rowToStat, rowToTouch, PATH_COLS, pathRow, WINDOWS } = require('./cardStore');
 const { flatDrop, dropCols, csvLine, csvHeader } = require('./eventLog');
 const { createZipSet, ZIP_MAX_BYTES } = require('./zipWriter');
 const { FLOW_EXPORT_COLS } = require('./spotFlow');
@@ -43,11 +43,17 @@ const BYPASS_COLS = ['snapOk', 'snapFails', 'filterBypass', 'bypassBy'];
 const SETUP_COLS = ['setup', 'setupS', 'setupPump'];
 /** Kart anındaki v3 puanı (her kartta; kartlar.csv'nin en son kolonu, 25.11.2026; eski satırlarda boş). setupS yalnız kurulum kartı, v3S her kart */
 const V3_COLS = ['v3S'];
+/** Derece v3 kayıt alanları (gradeVer 3, 01.12.2026; kartlar.csv'nin EN SONU, V3_COLS'tan sonra — mevcut kolonların sırası değişmez; eski satırlarda boş) */
+const GRADE3_COLS = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
 /** Kart istatistiği → düz CSV satırı: mevcut kolonlar eski sırada, filtre dışı 4 kolon, ardından derece alanları en sonda (16 kolon) */
 function cardRow(r, partialFirst = false) {
   const { bursts, text, kind, done, ...rest } = r;
+  // Takipli kartta fwd_<w>_* kolonları her pencere için yazılır (takip 60 dk'da bittiği için 240 yeni satırlarda yok; kolon kaybolmasın,
+  // yeri değişmesin, boş kalsın). Hiç penceresi olmayan kart (fwd {}) eskisi gibi kolon vermez (kolon sırası eski çıktıyla aynı).
+  if (r.fwd && Object.keys(r.fwd).length) rest.fwd = Object.fromEntries([...new Set([...WINDOWS, ...Object.keys(r.fwd || {}).map(Number)])].sort((a, b) => a - b)
+    .map(w => [w, r.fwd?.[w] ?? { low: null, high: null, close: null }]));
   const g = {};
-  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
+  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
   // eski sıra korunur: haftalıkta partial, time'dan önce; /disaaktar'da sonra
   if (!partialFirst) delete rest.partial;
   return { ...flatten({ ...rest, time: new Date(r.t).toISOString(), partial: r.partial ? 1 : 0 }), ...g };
@@ -58,8 +64,8 @@ function createColsAcc() {
   return {
     add(r) { for (const k of Object.keys(r)) set.add(k); },
     cols() { const s = new Set(set); for (const k of [...BYPASS_COLS, ...GRADE_COLS]) s.delete(k); return [...s, ...BYPASS_COLS, ...GRADE_COLS]; },
-    /** kartlar.csv başlığı: cols() + kurulum kolonları en sonda */
-    cardCols() { return [...this.cols().filter(k => !SETUP_COLS.includes(k) && !V3_COLS.includes(k)), ...SETUP_COLS, ...V3_COLS]; },
+    /** kartlar.csv başlığı: cols() + kurulum kolonları + derece v3 kolonları en sonda */
+    cardCols() { const tail = [...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]; return [...this.cols().filter(k => !tail.includes(k)), ...tail]; },
   };
 }
 /** Kolon birleşimi (ilk görülene göre); derece kolonları birleşimden çıkarılıp başlığın en sonuna sabit sırayla eklenir */

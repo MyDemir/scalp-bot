@@ -8,7 +8,16 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
-    // Derece (daire sayısı). 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m)
+    // Derece v3 (gradeVer 3; 02.12.2026 kullanıcı kararı): eski (v2) şartlar AYNEN + yeni 3 şart, 1 + sağlanan şart, en fazla 4 —
+    //   eski: EMA21 ayrışma · 1s RSI gradeRsi1h–gradeRsi1hMax · 15dk RSI · 5dk ATR · 5dk MACD · 5dk Stoch · 3dk RSI;
+    //   yeni: 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ;
+    //   kaçak pompa (1s ≥ gradeRsi1hMax / 4s ≥ gradeRsi4hMax) en fazla gradeRunawayMax; direnç yoksa en fazla gradeNoLevelMax
+    gradeRsiShort:  90,      // 3m, 5m VE 15m RSI ≥
+    gradeEmaMin:    6,       // 3m, 5m VE 15m EMA21 uzaklığı en az % …
+    gradeEmaMax:    10,      // … en fazla %
+    gradeVwapSigma: 1.5,     // günlük VWAP σ konumu ≥ (kartlar.csv vwapSigma)
+    // Aşağıdaki eski (v2) derece anahtarlarının hepsi v3 derecesine de girer (gradeV2 = yeni 3 şart olmadan aynı formül).
+    // v2: 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m …)
     //   18–20.10 verisi (769 kart, 60 dk sonra aşağıda): 0 şart %14 · 1 → %28 · 2 → %61 · 3 → %72 (kontrol listesi skoru 3 → %47)
     gradeRsi1h:    80,
     gradeRsi15m:   85,
@@ -40,7 +49,7 @@ module.exports = {
     sfpAbovePct:   0.5,      // YENİ: SFP kırılım eşiği %0.5
 
     discoveryCards: true,
-    setupCards:    true,    // ⭐ v3 B kurulum kartı (v3 S ≥ 4 + pompa ≥ %5, pompada ilk aday; her zaman sesli) — false: kartlar eskisi gibi
+    setupCards:    false,   // 1.12.2026 kullanıcı isteğiyle kapalı (kayıt sürer: tepeler.csv v3S/v3B). ⭐ v3 B kurulum kartı (v3 S ≥ 4 + pompa ≥ %5, pompada ilk aday; her zaman sesli) — false: kartlar eskisi gibi
     burstPct1:     1.0,
     burstPct2:     1.5,
     volMult:       2.0,
@@ -106,6 +115,7 @@ module.exports = {
     cardBeforeMin:  15,    // "kartlı": tepeden 15 dk önce …
     cardAfterMin:   5,     // … ile düşüşten 5 dk sonrası arasında kart
     windows:        [5, 15, 30, 60, 240],   // sonrası pencereleri (dk) — cards.db sütunları (cardStore EVENT_WINDOWS) ile aynı olmalı
+    trackMin:       60,    // takip bu dakikada biter, kayıt yazılır (02.12.2026: 240 → 60; 240 kolonu kalır, boş)
   },
 
   // Dip defteri (src/dipLog.js) — yalnız kayıt/istatistik, kartı etkilemez; Telegram ayarı yok
@@ -121,6 +131,7 @@ module.exports = {
     cardBeforeMin:   15,
     cardAfterMin:    5,
     windows:         [5, 15, 30, 60, 240],   // cardStore EVENT_WINDOWS ile aynı olmalı
+    trackMin:        60,    // takip bu dakikada biter (02.12.2026: 240 → 60; 240 kolonu ve closeC240 boş)
   },
 
   autoFilter: {

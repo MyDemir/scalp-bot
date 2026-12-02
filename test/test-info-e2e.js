@@ -251,7 +251,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 24 ayar; gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 30 ayar (derece v3: 🏅 Derece 14 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -259,16 +259,18 @@ const results = []; const ok = s => results.push('✅ ' + s);
       const n0 = tg.edits.length;
       tg.click(CHAT, USER, 'g:' + id);
       await waitFor(() => tg.edits.length > n0, 3000, 'bölüm ' + id);
-      nBtn += tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data)).length;
+      const bt = tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data));
+      nBtn += bt.length;
+      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax', 'gradeRunawayMax'], 'derece v3 menüsü');
     }
-    assert.strictEqual(nBtn, 24, 'menüde 24 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 30, 'menüde 30 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
     tg.command(CHAT, USER, '/ayar');
     await waitFor(() => tg.sent.length >= bl + 2, 3000, '/ayar liste');
     const lst = tg.sent.slice(bl).find(m => m.text.includes('Tüm ayarlar'));
-    assert(lst && lst.text.length <= 4000 && lst.text.includes('chartFib') && lst.text.includes('flowK') && lst.text.includes('rsiMin') && !lst.text.includes('gradeBy') && !lst.text.includes('sepATR'), 'liste: ' + (lst && lst.text.length));
+    assert(lst && lst.text.length <= 4000 && lst.text.includes('chartFib') && lst.text.includes('flowK') && lst.text.includes('rsiMin') && lst.text.includes('gradeRsiShort') && lst.text.includes('gradeRsi1h') && !lst.text.includes('gradeBy') && !lst.text.includes('sepATR'), 'liste: ' + (lst && lst.text.length));
     assert(tg.sent.slice(bl).some(m => /yöneticisi olmalısın/.test(m.text)), 'üye /ayar listesini göremez (yetki aynı)');
     tg.command(CHAT, ADMIN, '/ayar flowK 7');
     await waitFor(() => bot.settings.get().flowK === 7, 3000, 'gizli ayar /ayar ile');
@@ -380,7 +382,10 @@ const results = []; const ok = s => results.push('✅ ' + s);
     tg.command(CHAT, USER, '/kacan 1');
     await waitFor(() => tg.sent.slice(b5).some(m => m.text.includes('📉 <b>Düşüş defteri</b>')), 3000, '/kacan');
     const km = tg.sent.slice(b5).find(m => m.text.includes('📉 <b>Düşüş defteri</b>'));
-    assert(km.text.includes(`${eRows.length} düşüş`), '/kacan: ' + km.text);
+    // 02.12.2026: takip 60 dk'da bittiği için devam/yatay adaylar da test süresinde kaydedilir; /kacan başlığı yalnız düşenleri sayar
+    const nDrop = eRows.filter(r => (r.outcome ?? 'düştü') === 'düştü').length;
+    assert(km.text.includes(`${nDrop} düşüş`) && km.text.includes(`Tepe adayı ${eRows.length}`), '/kacan: ' + km.text);
+    assert(eRows.every(r => r.low240 == null && r.low60 != null), 'events: 60 dolu, 240 boş (takip 60 dk)');
     if (eRows.length) assert(eRows.every(r => r.price > 0 && JSON.parse(r.data).rsi5 != null && r.low15 != null), 'events satırları');
     const bm = tg.sent.length;
     tg.command(CHAT, USER, '/disaaktar 1');                         // üye → reddedilir

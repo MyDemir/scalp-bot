@@ -13,8 +13,8 @@
  *                yatay — ikisi de olmadı
  *              Aynı mumda ikisi: kapanış > açılış → döndü, değilse devam (sameBar = 1).
  *   Kayıt    : "döndü" ve "yatay" hep; "devam" en fazla sampleGapMin (5) dk'da bir (contSkipped sayacı).
- *   Sonrası  : dibe göre 5/15/30/60/240 dk en düşük / en yüksek / kapanış (%) · girişe (aday 1m kapanışı) göre
- *              highC15 / lowC60 / closeC60 / closeC240 · bounceC15 · downBeforeBounce · u1/u2/u3 · tepki tepesi (rb*) ·
+ *   Sonrası  : dibe göre 5/15/30/60 dk en düşük / en yüksek / kapanış (%) · girişe (aday 1m kapanışı) göre
+ *              highC15 / lowC60 / closeC60 / closeC240 (02.12.2026'dan beri boş: takip 60 dk'da biter) · bounceC15 · downBeforeBounce · u1/u2/u3 · tepki tepesi (rb*) ·
  *              ilk tam 5dk mum (c5*).
  *
  * Canlı ve backtest aynı kod; yalnız kapanmış mumlar okunur (look-ahead yok). Rapor dili "eşlik eden durum"dur.
@@ -28,15 +28,16 @@ const { basisPct, ENRICH_COLS, LIQ_COLS } = require('./marketData');
 const { features, sepClosed, fromEntry } = require('./eventLog');
 const { structureFeatures, STRUCT_COLS } = require('./structure');
 const PKG_VERSION = String(require('../package.json').version ?? '');
-// Kayıt davranışı değişince elle artır (dipler.csv dipVer)
-const DIP_VER = '2026.11.25-1';
+// Kayıt davranışı değişince elle artır (dipler.csv dipVer). 02.12.2026-1: takip 60 dk'da biter (low/high/close240, closeC240 boş).
+const DIP_VER = '2026.12.02-1';
 
 const MIN = 60_000;
 const REBOUND_MIN = 60;     // tepki tepesi: dipten sonraki 60 dk'nın en yükseği
 const DIP_DEFAULTS = {
   dumpPct: 3, dumpLookbackMin: 240, localLowMin: 60,
   bounceWindowMin: 15, bouncePct: 1.5, contPct: 0, sampleGapMin: 5, cardBeforeMin: 15, cardAfterMin: 5,
-  windows: [5, 15, 30, 60, 240],
+  windows: [5, 15, 30, 60, 240],   // CSV/DB kolonları (240 kolonu kalır, 02.12.2026'dan beri boş)
+  trackMin: 60,                    // takip bu dakikada biter, kayıt yazılır (02.12.2026: 240 → 60)
 };
 
 const num = (v, d = 2) => (v == null || !Number.isFinite(v) ? null : +v.toFixed(d));
@@ -111,7 +112,8 @@ function dipFeatures(series, s, ctx, low, dump, hiT, tc, history = {}) {
  */
 function createDipLedger(opts = {}) {
   const E = { ...DIP_DEFAULTS, ...opts };
-  const W = [...E.windows].sort((a, b) => a - b), WMAX = W[W.length - 1];
+  const W0 = [...E.windows].sort((a, b) => a - b), W1 = W0.filter(w => w <= (E.trackMin ?? DIP_DEFAULTS.trackMin));
+  const W = W1.length ? W1 : W0, WMAX = W[W.length - 1];   // takip WMAX (60) dk'da biter; daha uzun pencere kolonları boş
   const state = new Map();     // sym → { cand, lastCommit, skipped, open: [], hist: [{t, outcome}], obAt, ob }
   const cards = new Map();     // sym → [{t, grade}]
   let openN = 0;
