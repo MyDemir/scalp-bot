@@ -127,7 +127,10 @@ function gradeFlagsHtml(c) {
   const flags = gradeFlags(c);
   if (!flags.length) return '';
   const chips = flags.map(f => `<span class="flag ${f.ok ? 'on' : 'off'}" title="${f.ok ? 'sağlandı' : 'sağlanmadı'}">${f.ok ? '✓' : '·'} ${escapeHtml(f.label)}</span>`).join('');
-  const run = Number(c.g_runaway) === 1 ? '<span class="flag warn" title="1s ya da 4s RSI tavanın üstünde: derece en fazla 2">Kaçak pompa: derece tavanı</span>' : '';
+  const run = Number(c.g_runaway) !== 1 ? ''
+    : isNum(c.gradeVer) && Number(c.gradeVer) >= 4
+      ? '<span class="flag warn" title="1s ya da 4s RSI kaçak pompa sınırında (v4: derece tavanı yok)">Kaçak pompa</span>'
+      : '<span class="flag warn" title="1s ya da 4s RSI tavanın üstünde: derece en fazla 2">Kaçak pompa: derece tavanı</span>';
   const ver = isNum(c.gradeVer) ? `<span class="muted small">derece v${escapeHtml(c.gradeVer)}${isV3(c) && isNum(c.gradeV2) ? ' · v2 formül ' + escapeHtml(c.gradeV2) : isNum(c.gradeOld) ? ' · eski formül ' + escapeHtml(c.gradeOld) : ''}</span>` : '';
   return `<div class="flags">${chips}${run}${ver}</div>`;
 }
