@@ -41,9 +41,9 @@ const { extraFeatures, quoteVol24h, EXTRA_COLS, EXTRA_AUDIT_COLS } = require('./
 const { setupScore, SETUP_DEFAULTS, SETUP_VER, FLAGS: SETUP_FLAGS } = require('./setupScore');
 const { basisPct, ENRICH_COLS, LIQ_COLS } = require('./marketData');
 const PKG_VERSION = String(require('../package.json').version ?? '');
-// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) yeni kolonları. 02.12.2026: derece v3 = v2 formülü aynen + yeni 3 şart (rsiShort 3/5/15dk RSI ≥ 90 · emaBand 3/5/15dk EMA21 %6–10 · vwap günlük VWAP ≥ 1.5σ), kaçak pompa en fazla 2; gradeV2 = yeni 3 şart olmadan (canlıya 2026.12.02-1 ile birlikte çıkar).
+// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) yeni kolonları. 02.12.2026: derece v3 = v2 formülü aynen + yeni 3 şart (rsiShort 3/5/15dk RSI ≥ 90 · emaBand 3/5/15dk EMA21 %6–10 · vwap günlük VWAP ≥ 1.5σ), kaçak pompa en fazla 2; gradeV2 = yeni 3 şart olmadan (canlıya 2026.12.02-1 ile birlikte çıkar). 2026.12.02-2: derece v4 (gradeVer 4) = sağlanan 10 şartın sayısı n: n ≤ 2 → 1, 3 → 2, 4 → 3, ≥ 5 → 4; kaçak pompa ve direnç yok tavanı v4 derecesine uygulanmaz (gradeV2 kendi tavanlarıyla).
 // 02.12.2026-1: takip 60 dk'da biter (low/high/close240 boş), tepe sonrası 1dk yolu 15 → 60 dk.
-const DATA_VER = '2026.12.02-1';
+const DATA_VER = '2026.12.02-2';
 
 const MIN = 60_000;
 const TROUGH_MIN = 60;      // dip: tepeden sonraki 60 dk'nın en düşüğü
@@ -109,7 +109,7 @@ const AUDIT_COLS = ['sameBar', 'cardWhen', 'contSkipped', 'rsi15c', 'rsi1hc', 'r
   'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B',
   // piyasa geneli ve coin büyüklüğü (25.11.2026, en sonda): 15m RSI ≤ 20 coin %, 60 dk'da ≥ %3 düşen coin, son 24 kapanmış 1h quote hacmi
   'breadth20', 'dumping', 'q24h',
-  // derece v3 (gradeVer 3, en sonda): grade = v3 (eski v2 şartları + yeni 3 şart: 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ; kaçak pompa tavanı); gradeV2 = yeni 3 şart olmadan v2 formülü
+  // derece v3/v4 (gradeVer 3/4, en sonda): grade = v4 (10 şart: eski v2 şartları + 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ; sağlanan sayı n ≤ 2 → 1, 3 → 2, 4 → 3, ≥ 5 → 4, tavan yok; gradeVer 3 satırlarında min(4, 1 + n) + tavan); gradeV2 = yeni 3 şart olmadan v2 formülü
   'g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
 const FEATURE_COLS = [...BASE_COLS, ...PEAK_COLS, ...TF_COLS, ...VWAP_COLS, ...EXTRA_COLS, 'basisPct', ...LIQ_COLS, ...ENRICH_COLS, ...TROUGH_COLS, ...OUTCOME_COLS, ...AUDIT_COLS];
 
@@ -768,7 +768,7 @@ function teyitText(rows, { title = '', E = DEFAULTS, minN = 5 } = {}) {
 • Satır: o durum varken / yokken adayların yüzde kaçı düştü, parantezde varken adet (en az ${minN}). Fark ≥ 3 puan olanlar
 • Aynı pompadan birden fazla aday olabilir (devam en fazla ${E.sampleGapMin} dk'da bir) — adaylar birbirinden bağımsız değildir
 • 5dk teyit mumu: tepeden sonraki ilk tam 5dk mum; oran mumun kapanışından sonraki 60 dk'ya göre
-• CSV: sameBar = sonuç mumunda iki eşik birden vardı · cardWhen = kart tepeye göre önce/arada/sonra · contSkipped = atlanan devam adayı · rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c = kapanmış mumlu RSI · sep3c/sep5c = kapanmış mumlu ayrışma · dropC15/lowC15/closeC60 = giriş kapanışından ölçü · cfg* = kayıt anı ayarı · wick_/clv_ 5mc/15mc = kapanmış mum · bar5Pct/bar15Pct = tepe mumunun yüzdesi · volPeakXc = tepe 1dk hacmi / pompa süresindeki (tepe hariç) 1dk mumların ortalaması (payda gerçekte bulunan mum sayısı; kapanmış mum değil) · miss60 = eksik dk · futQ60t/spotQ60 = 60 dk pencere (tepe anında biten) · inc* = eksik 1m'li mum · lvZoneHiN/LoN, pkLvTouchUp/Dn = seviye bölgesi/test sayısı · gradeOld, gradeV2, g_*, cfgGrade* = derece denetimi (gradeVer 3: grade = eski şartlar + yeni 3 şart; gradeV2 = yeni 3 şart olmadan)
+• CSV: sameBar = sonuç mumunda iki eşik birden vardı · cardWhen = kart tepeye göre önce/arada/sonra · contSkipped = atlanan devam adayı · rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c = kapanmış mumlu RSI · sep3c/sep5c = kapanmış mumlu ayrışma · dropC15/lowC15/closeC60 = giriş kapanışından ölçü · cfg* = kayıt anı ayarı · wick_/clv_ 5mc/15mc = kapanmış mum · bar5Pct/bar15Pct = tepe mumunun yüzdesi · volPeakXc = tepe 1dk hacmi / pompa süresindeki (tepe hariç) 1dk mumların ortalaması (payda gerçekte bulunan mum sayısı; kapanmış mum değil) · miss60 = eksik dk · futQ60t/spotQ60 = 60 dk pencere (tepe anında biten) · inc* = eksik 1m'li mum · lvZoneHiN/LoN, pkLvTouchUp/Dn = seviye bölgesi/test sayısı · gradeOld, gradeV2, g_*, cfgGrade* = derece denetimi (gradeVer 4: grade = 10 şartın sayısına göre 1–4, tavansız; gradeVer 3: min(4, 1 + n) + tavan; gradeV2 = yeni 3 şart olmadan v2 formülü)
 • Kazanç/kayıp değildir, "eşlik eden durum"dur; az örnekte farklar tesadüf olabilir</blockquote>`,
   ].filter(Boolean);
   return parts.join('\n\n').slice(0, 4096);
