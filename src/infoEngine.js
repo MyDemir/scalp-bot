@@ -199,18 +199,24 @@ function checklist(snap, s) {
 }
 
 /**
- * Derece şartları: EMA21 ayrışma · 1s RSI · 15m RSI — 18–20.10 kart verisinde sonucu ayıran üçü —
- * ve 5dk ATR ≥ gradeAtr5Pct (1.2). 18–20.10'da tepe adayıyla eşleşen 374 kartta ATR şartıyla
- * derece 4: 28 kart (6 coin) %75 aşağıda, medyan dip −%8.3 (ATR'siz 17 kart / 4 coin %71, −%6.8). Örnek küçük.
- */
-/**
- * Kaçak pompa: 1s RSI ≥ gradeRsi1hMax (88) ya da 4s RSI ≥ gradeRsi4hMax (80). 18–20.10'da 3 şartlı kartlarda bu durumda
- * 60 dk sonra yalnız %27–39 aşağıdaydı (60 dk'da önce medyan +%11–12); 1s 80–88 ve 4s < 70 iken %85.
+ * Derece şartları. v3 (gradeVer 3; 02.12.2026 kullanıcı kararı, kesin): v2 formülü AYNEN + yeni 3 şart.
+ *   derece = min(4, 1 + sep + h1 + r15 + atr + macd + stoch + rsi3hi + rsiShort + emaBand + vwap)
+ *   Eski (v2) şartlar: sep (3m/5m ayrışma ≥ sepPct2) · h1 (1s RSI gradeRsi1h–gradeRsi1hMax) · r15 (15dk RSI ≥ gradeRsi15m)
+ *     · atr (5dk ATR% ≥ gradeAtr5Pct) · macd (5dk MACD zayıflıyor) · stoch (5dk Stoch RSI aşağı kesişim) · rsi3hi (3dk RSI ≥ gradeRsi3m).
+ *   Yeni 3 şart:
+ *     rsiShort: 3m, 5m VE 15m RSI ≥ gradeRsiShort (90)
+ *     emaBand:  3m, 5m VE 15m EMA21 uzaklığı gradeEmaMin (6) ≤ % ≤ gradeEmaMax (10)
+ *     vwap:     günlük VWAP σ konumu (snap.vwap.pos = kartlardaki vwapSigma, yuvarlanmamış) ≥ gradeVwapSigma (1.5)
+ * Kaçak pompa (1s ≥ gradeRsi1hMax ya da 4s ≥ gradeRsi4hMax) → en fazla gradeRunawayMax (2); seviye yoksa en fazla gradeNoLevelMax (3).
+ * gradeV2 = yeni 3 şart olmadan aynı formül (kayıt/kıyas); gradeOld anlamı değişmedi.
+ *   v2 notu: 18–20.10'da tepe adayıyla eşleşen 374 kartta ATR şartıyla derece 4: 28 kart (6 coin) %75 aşağıda;
+ *   kaçak pompada (1s ≥ 88 / 4s ≥ 80) 3 şartlı kartlar 60 dk sonra yalnız %27–39 aşağıdaydı.
  */
 function gradeConds(snap, s) {
   const r15 = snap.rsi?.['15m']?.v, h1 = snap.conf?.h1, h4 = snap.conf?.h4;
   const h1Max = s.gradeRsi1hMax ?? 88, h4Max = s.gradeRsi4hMax ?? 80;
   const runaway = (h1Max > 0 && Number.isFinite(h1) && h1 >= h1Max) || (h4Max > 0 && Number.isFinite(h4) && h4 >= h4Max);
+  const rS = s.gradeRsiShort ?? 90, eMin = s.gradeEmaMin ?? 6, eMax = s.gradeEmaMax ?? 10, vS = s.gradeVwapSigma ?? 1.5;
   return {
     sep: Boolean(snap.sepOk),
     h1: Number.isFinite(h1) && h1 >= (s.gradeRsi1h ?? 80) && !(h1Max > 0 && h1 >= h1Max),
@@ -222,23 +228,45 @@ function gradeConds(snap, s) {
     // 3dk RSI ≥ gradeRsi3m (90; 0 = kapalı)
     rsi3hi: (s.gradeRsi3m ?? 90) > 0 && Number.isFinite(snap.rsi?.['3m']?.v) && snap.rsi['3m'].v >= (s.gradeRsi3m ?? 90),
     runaway,
+    // v3 şartları (yalnız 3m/5m/15m + günlük VWAP)
+    rsiShort: RSI_TFS.every(tf => Number.isFinite(snap.rsi?.[tf]?.v) && snap.rsi[tf].v >= rS),
+    emaBand: RSI_TFS.every(tf => { const x = snap.sepPct?.[tf]; return Number.isFinite(x) && x >= eMin && x <= eMax; }),
+    vwap: Number.isFinite(snap.vwap?.pos) && snap.vwap.pos >= vS,
   };
 }
 
-/** Derece, şart bayrakları verilmiş olarak (kaçak pompa ve seviye tavanı aynen). */
+const capLevel = (snap, s, g) => (!snap.level ? Math.min(g, s.gradeNoLevelMax ?? 3) : g);
+
+/** v3 derece, şart bayrakları verilmiş olarak: eski (v2) şartlar + yeni 3 şart (en fazla 4); kaçak pompa ve seviye tavanı aynen. */
 function gradeFrom(snap, s, c) {
+  let g = Math.min(4, 1 + c.sep + c.h1 + c.r15 + c.atr + c.macd + c.stoch + c.rsi3hi + c.rsiShort + c.emaBand + c.vwap);
+  if (c.runaway) g = Math.min(g, s.gradeRunawayMax ?? 2);
+  return capLevel(snap, s, g);
+}
+
+/** v2 derece (gradeV2; yeni 3 şart olmadan, yalnız kayıt/kıyas): 1 + sep+h1+r15+atr+macd+stoch+rsi3hi, kaçak pompa ve seviye tavanı. */
+function gradeV2From(snap, s, c) {
   let g = Math.min(4, 1 + c.sep + c.h1 + c.r15 + c.atr + c.macd + c.stoch + c.rsi3hi);
   if (c.runaway) g = Math.min(g, s.gradeRunawayMax ?? 2);
-  return !snap.level ? Math.min(g, s.gradeNoLevelMax ?? 3) : g;
+  return capLevel(snap, s, g);
 }
 
-/** Gölge (eski) derece: macd, stoch ve rsi3hi şartı kapalı hesaplanır — yalnız kayıt için. */
+/** v2 derece (gradeV2): rsiGrade ile aynı kapı (`hits >= minTFs` yoksa 0), v2 formülü. */
+function gradeV2Of(snap, s) {
+  if (!(snap.hits >= s.minTFs)) return 0;
+  return gradeV2From(snap, s, gradeConds(snap, s));
+}
+
+/** Gölge (eski) derece: v2 formülünde macd, stoch ve rsi3hi şartı kapalı — yalnız kayıt için (anlamı değişmedi). */
 function gradeOldOf(snap, s) {
   if (!(snap.hits >= s.minTFs)) return 0;   // rsiGrade ile aynı: `grade` 0 ise gradeOld da 0 (kıyaslanabilir)
-  return gradeFrom(snap, s, { ...gradeConds(snap, s), macd: false, stoch: false, rsi3hi: false });
+  return gradeV2From(snap, s, { ...gradeConds(snap, s), macd: false, stoch: false, rsi3hi: false });
 }
 
-/** Kayıt alanları (kart ve tepe defteri): gradeOld, g_*, cfg*, gradeVer. */
+/**
+ * Kayıt alanları (kart ve tepe defteri): gradeOld, g_* (v2), cfg* (v2), gradeVer; ardından v3 alanları
+ * (g_rsiShort, g_emaBand, g_vwap, gradeV2, cfgGradeRsiShort, cfgGradeEmaMin, cfgGradeEmaMax, cfgGradeVwapSigma).
+ */
 function gradeAudit(snap, s) {
   const c = gradeConds(snap, s);
   return {
@@ -248,12 +276,16 @@ function gradeAudit(snap, s) {
     cfgGradeRsi15m: s.gradeRsi15m ?? 85, cfgGradeAtr5Pct: s.gradeAtr5Pct ?? 1.2,
     cfgGradeMacd5m: (s.gradeMacd5m ?? true) !== false ? 1 : 0, cfgGradeStoch5m: (s.gradeStoch5m ?? true) !== false ? 1 : 0,
     cfgSepPct2: s.sepPct2 ?? 3, cfgGradeRsi3m: s.gradeRsi3m ?? 90,
-    gradeVer: 2,
+    gradeVer: 3,
+    g_rsiShort: c.rsiShort ? 1 : 0, g_emaBand: c.emaBand ? 1 : 0, g_vwap: c.vwap ? 1 : 0,
+    gradeV2: gradeV2Of(snap, s),
+    cfgGradeRsiShort: s.gradeRsiShort ?? 90, cfgGradeEmaMin: s.gradeEmaMin ?? 6, cfgGradeEmaMax: s.gradeEmaMax ?? 10,
+    cfgGradeVwapSigma: s.gradeVwapSigma ?? 1.5,
   };
 }
 
 /**
- * RSI şartından bağımsız derece (1–4).
+ * RSI şartından bağımsız derece (1–4), v3 formülü (eski şartlar + yeni 3 şart).
  * Direnç yoksa (fiyat keşfi) en fazla gradeNoLevelMax (3) — 18–20.10'da direnç yokken 3 şart %60 aşağıda ve
  * 60 dk'da önce medyan +%5.6 yükseldi (direnç varken %77 / +%1.3). SFP kartı da aynı kırpmaya tabidir
  * (seviyesiz SFP en fazla gradeNoLevelMax).
@@ -547,6 +579,7 @@ function evaluate(series, s, ctx = {}, force = false) {
   snap.sepPct = {
     '3m': separationPct(series, '3m', price),
     '5m': separationPct(series, '5m', price),
+    '15m': separationPct(series, '15m', price),   // derece v3 emaBand (mevcut 15m serisinden; kalıcı dizi yok)
   };
   snap.sep = null;
   snap.sepOk = ['3m', '5m'].every(tf => (snap.sepPct[tf] ?? 0) >= (s.sepPct2 ?? 3));
@@ -972,4 +1005,4 @@ function movePct(prevClose, prevT, c) {
   return base > 0 ? (c.c - base) / base * 100 : null;
 }
 
-module.exports = { v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeOldOf, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };
+module.exports = { v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };

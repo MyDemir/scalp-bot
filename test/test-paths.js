@@ -30,22 +30,22 @@ const path1 = [...pump, 105.9, ...seg(105.9, 104.2, 8), ...seg(104.2, 104.5, 260
 const ov = { [peakIdx]: 106.3 };
 
 (async () => {
-// (a) 15 dk sonra yol tam ve girişe (tepe anı 1dk kapanışı) göre
+// (a) 60 dk sonra yol tam (02.12.2026: 15 → 60) ve girişe (tepe anı 1dk kapanışı) göre
 const got = [];
 const { ev, m1 } = run(path1, { overrides: ov, opts: { onPath: r => got.push(r) } });
 const e = ev.find(x => x.outcome === 'düştü');
 const p = got.find(r => r.id === e.id);
-assert(p, 'düşüş adayının yolu verildi'); assert.strictEqual(p.n, 15); assert.strictEqual(p.buf.length, 45);
+assert(p, 'düşüş adayının yolu verildi'); assert.strictEqual(p.n, 60); assert.strictEqual(p.buf.length, 180);
 assert.strictEqual(p.t, e.t); assert.strictEqual(p.symbol, 'DROPUSDT');
 const pk = m1[hist.length + peakIdx];
 assert.strictEqual(p.entry, e.feat.price);
 assert(Math.abs(p.entry - pk.c) < 1e-9 && p.entry !== e.price, `giriş = 1dk kapanış (${p.entry}) ≠ tepe (${e.price})`);
-for (let k = 1; k <= 15; k++) {
+for (let k = 1; k <= 60; k++) {
   const c = m1[hist.length + peakIdx + k], en = pk.c;
   for (const [j, v] of [[0, c.h], [1, c.l], [2, c.c]]) assert(Math.abs(p.buf[(k - 1) * 3 + j] - (v - en) / en * 100) < 1e-3, `dk ${k} idx ${j}: ${p.buf[(k - 1) * 3 + j]}`);
 }
-assert(got.every(r => r.n <= 15) && new Set(got.map(r => r.id)).size === got.length, 'aday başına bir kez');
-ok(`Yol: ${got.length} aday, düşüş adayı n=15, giriş ${p.entry.toFixed(3)} (tepe ${e.price}), değerler girişe göre`);
+assert(got.every(r => r.n <= 60) && new Set(got.map(r => r.id)).size === got.length, 'aday başına bir kez');
+ok(`Yol: ${got.length} aday, düşüş adayı n=60, giriş ${p.entry.toFixed(3)} (tepe ${e.price}), değerler girişe göre`);
 
 // (b) onPath yok → toplama yok, olaylar aynı
 const r2 = run(path1, { overrides: ov });
@@ -57,7 +57,7 @@ ok('onPath verilmezse toplama yok (aynı olaylar, geri çağrı yok)');
 const dir = require('./_tmp') + '/paths-tmp'; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
 const st = createCardStore({ file: dir + '/cards.db', logger: { log() {}, error: x => { throw new Error(x); } } });
 const now = Date.UTC(2026, 9, 5, 0, 2);
-const mk = (id, t, n = 15) => ({ id, symbol: 'AUSDT', t, entry: 2, n, buf: Float32Array.from({ length: n * 3 }, (_, i) => i / 10) });
+const mk = (id, t, n = 60) => ({ id, symbol: 'AUSDT', t, entry: 2, n, buf: Float32Array.from({ length: n * 3 }, (_, i) => i / 10) });
 for (let i = 0; i < 7; i++) st.addPath(mk('P' + i, now - 2 * DAY + i * MIN));
 st.addPath(mk('P0', now));                       // aynı id: yok sayılır
 st.addPath(mk('OLD', now - 61 * DAY));
@@ -73,7 +73,10 @@ const w = await W.buildWeekly(st, { now, s: cfg.info, E: cfg.events });
 const Z = unzip(w.files.find(f => f.name.endsWith('.zip')).buf); w.cleanup();
 const lines = Z['yollar.csv'].replace(/^﻿/, '').trim().split('\n');
 assert.strictEqual(lines[0], PATH_COLS.join(','));
-assert(lines[0].startsWith('id,symbol,time,entry,n,h1,l1,c1,') && lines[0].endsWith(',h15,l15,c15'));
+assert(lines[0].startsWith('id,symbol,time,entry,n,h1,l1,c1,') && lines[0].endsWith(',h60,l60,c60'));
+// eski kolon sırası aynı: ilk 5 + h/l/c1..15 eskisi gibi, 16..60 sonda
+{ const H = lines[0].split(','), old = ['id', 'symbol', 'time', 'entry', 'n', ...Array.from({ length: 15 }, (_, i) => [`h${i + 1}`, `l${i + 1}`, `c${i + 1}`]).flat()];
+  assert.deepStrictEqual(H.slice(0, old.length), old, 'h/l/c1..15 eski yerinde'); assert.strictEqual(H.length, 5 + 180); assert.strictEqual(H[old.length], 'h16', '16..60 sonda'); }
 assert.strictEqual(lines.length, 1 + 9, 't < cutoff: 9 yolun hepsi (alt sınır yok)');
 const part = lines.find(l => l.startsWith('PART,AUSDT,'));
 assert(part && part.includes(',2,4,0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,') && part.split(',').length === PATH_COLS.length, 'eksik yol: n=4, kalan boş');
@@ -81,7 +84,9 @@ assert(w.md.includes('yollar.csv'), 'MD sütun notu');
 const x = await buildExports(st, 90, now);
 const Zx = unzip(x.files[0].buf); x.cleanup();
 assert.strictEqual(Zx['yollar.csv'].trim().split('\n').length, 1 + 9); assert.strictEqual(x.counts.yollar, 9);
-ok('Haftalık zip ve /disaaktar: yollar.csv başlığı + satırlar (eksik dakika boş)');
+{ const { pathRow } = require(`${REPO}/src/cardStore`); const o = pathRow(mk('OLD15', now, 15));   // 02.12.2026 öncesi 15 dk yol
+  assert(o.n === 15 && o.c15 != null && o.h16 === null && o.c60 === null && Object.keys(o).length === PATH_COLS.length, 'eski 15 dk yol: 16..60 boş'); }
+ok('Haftalık zip ve /disaaktar: yollar.csv başlığı (h/l/c1..15 eski yerinde, 16..60 sonda) + satırlar (eksik dakika boş, eski 15 dk yolda 16..60 boş)');
 
 // 60 gün budaması (sweep akışı)
 st.sweep(now);
@@ -93,6 +98,17 @@ const pr = st.purgeBefore(now - 2 * DAY + 3 * MIN);
 assert.strictEqual(pr.paths, 4, 'silinen yol: PART + P0..P2');
 assert.strictEqual(await st.forEachPath({}, () => {}), 4, 'kalan yol');
 ok('purgeBefore paths tablosunu da siler (4 silindi, 4 kaldı)');
-R.forEach(l => console.log(l));
 st.close();
+// Yeniden başlatma: 60 dk penceresi dolmuş yarım kart eksik sayılmaz, dolmamış eksik sayılır
+{ const Database = require('better-sqlite3'); const db = new Database(dir + '/cards.db');
+  db.prepare("INSERT INTO cards (id, kind, symbol, t, seq, price, data, done, close60) VALUES ('R60','card','AUSDT',?,1,1,'{}',0,-1.2)").run(now);
+  db.prepare("INSERT INTO cards (id, kind, symbol, t, seq, price, data, done) VALUES ('R30','card','BUSDT',?,1,1,'{}',0)").run(now);
+  db.close();
+  const st2 = createCardStore({ file: dir + '/cards.db', logger: { log() {}, error: x => { throw new Error(x); } } }); st2.close();
+  const db2 = new Database(dir + '/cards.db');
+  const rr = Object.fromEntries(db2.prepare("SELECT id, done, partial FROM cards WHERE id IN ('R60','R30')").all().map(r => [r.id, r]));
+  db2.close();
+  assert.deepStrictEqual([rr.R60.done, rr.R60.partial, rr.R30.done, rr.R30.partial], [1, 0, 1, 1]);
+  ok('Yeniden başlatma: 60 dk dolmuş yarım kart eksik değil, dolmamış kart eksik'); }
+R.forEach(l => console.log(l));
 })().catch(err => { console.error(err); process.exit(1); });

@@ -55,7 +55,10 @@ assert(Number.isFinite(e.feat.q24h) && e.feat.q24h > 0, 'q24h: ' + e.feat.q24h);
 assert(e.feat.u1 != null && e.feat.u1 <= e.bounceMin && e.feat.u2 != null && e.feat.downBeforeBounce <= 0, 'u1/u2/downBeforeBounce');
 assert(e.feat.rbPct > 2 && e.feat.rbMin > 0 && e.feat.rbMin <= 60 && typeof e.feat.rbNear === 'string', 'tepki tepesi: ' + e.feat.rbPct);
 assert(typeof e.feat.c5Green === 'boolean' && Number.isFinite(e.feat.c5ClosePct) && Number.isFinite(e.feat.c5Next60High), '5dk teyit mumu');
-assert(e.feat.cfgBouncePct === 1.5 && e.feat.cfgDumpPct === 3 && e.feat.dipVer === '2026.11.25-1' && e.feat.sameBar === 0, 'denetim alanları');
+assert(e.feat.cfgBouncePct === 1.5 && e.feat.cfgDumpPct === 3 && e.feat.dipVer === '2026.12.02-1' && e.feat.sameBar === 0, 'denetim alanları');
+// 02.12.2026: takip 60 dk'da biter — 60 dolu, 240 ve closeC240 boş (kolonları kalır)
+assert(e.out[60] && e.out[240] === undefined && e.feat.closeC60 != null && e.feat.closeC240 === null, 'dip: takip 60 dk, 240 boş');
+{ const fd = flatDip(e); assert(fd.low240 === null && fd.close240 === null && fd.low60 != null && 'closeC240' in fd, 'dipler.csv 240 kolonları boş ama yerinde'); }
 assert(e.feat.enrich === undefined && e.feat.oiChg15 === null && e.feat.obBid1 === null, 'enrich verilmezse ENRICH alanları boş');
 ok(`Düşüş −%${e.feat.dumpPct} (${e.feat.dumpMin} dk) → dip ${e.price}, ${e.bounceMin}. dk'da döndü; +%1 ${e.feat.u1}. dk, tepki tepesi +%${e.feat.rbPct}; ${DIP_COLS.length} gösterge kolonu`);
 
@@ -98,21 +101,21 @@ ok(`Devam: ${dv.length} kayıtlı devam (≥ 5 dk arayla, atlanan sayaçlı); da
   const win = (w) => r1.m1.slice(i0, i0 + w);
   const p = e.price, entry = e.feat.price;
   assert(Math.abs(entry - r1.m1[base + dipIdx].c) < 1e-9 && entry !== p, 'giriş = dip mumunun kapanışı');
-  for (const w of [5, 15, 30, 60, 240]) {
+  for (const w of [5, 15, 30, 60]) {   // 240: takip 60 dk'da biter (02.12.2026), pencere yok
     const cs = win(w), hi = Math.max(...cs.map(c => c.h)), lo = Math.min(...cs.map(c => c.l)), cl = cs[cs.length - 1].c;
     assert(Math.abs(e.out[w].high - (hi - p) / p * 100) < 1e-3 && Math.abs(e.out[w].low - (lo - p) / p * 100) < 1e-3 && Math.abs(e.out[w].close - (cl - p) / p * 100) < 1e-3, 'pencere ' + w);
   }
   const hi15 = Math.max(...win(15).map(c => c.h)), lo60 = Math.min(...win(60).map(c => c.l));
   assert(Math.abs(e.feat.highC15 - (hi15 / entry - 1) * 100) < 2e-3, 'highC15');
   assert(Math.abs(e.feat.lowC60 - (lo60 / entry - 1) * 100) < 2e-3, 'lowC60');
-  assert(Math.abs(e.feat.closeC60 - (win(60)[59].c / entry - 1) * 100) < 2e-3 && Math.abs(e.feat.closeC240 - (win(240)[239].c / entry - 1) * 100) < 2e-3, 'closeC60/240');
+  assert(Math.abs(e.feat.closeC60 - (win(60)[59].c / entry - 1) * 100) < 2e-3 && e.feat.closeC240 === null, 'closeC60 dolu, closeC240 boş');
   assert.strictEqual(e.feat.bounceC15, e.feat.highC15 >= 1.5 ? 1 : 0);
   const row = flatDip(e);
   assert.deepStrictEqual(Object.keys(row), dipCols());
   assert.deepStrictEqual(dipCols().slice(0, 8), ['id', 'symbol', 'time', 'dip', 'outcome', 'bounceMin', 'card', 'cardGrade']);
   assert.deepStrictEqual(dipCols().slice(8, 23), [5, 15, 30, 60, 240].flatMap(w => [`low${w}`, `high${w}`, `close${w}`]));
   assert(row.dip === 94.7 && row.outcome === 'döndü' && row.high15 === e.out[15].high);
-  ok(`Pencereler 5/15/30/60/240 elle hesapla eşit (dibe göre); highC15 +%${e.feat.highC15}, lowC60, closeC60/240 girişe (1m kapanış ${entry.toFixed(3)}) göre; CSV başı ARAYÜZ ile aynı`);
+  ok(`Pencereler 5/15/30/60 elle hesapla eşit (dibe göre; 240 boş, kolonu yerinde); highC15 +%${e.feat.highC15}, lowC60, closeC60 girişe (1m kapanış ${entry.toFixed(3)}) göre; CSV başı ARAYÜZ ile aynı`);
 }
 
 // ── (c) Look-ahead yok: aday fotoğrafı sonraki mumlardan etkilenmez ──
@@ -213,10 +216,13 @@ const now = Date.UTC(2026, 9, 5, 0, 2);
   const th = Z['tepeler.csv'].replace('﻿', '').split('\n')[0].split(',');
   assert.deepStrictEqual(th, dropCols(), 'tepeler.csv başlığı = dropCols');
   // main (a1e32ba) tepeler.csv başlığı: 299 kolon, sha1 aşağıda — önceki kolonlar birebir aynı sırada, yalnız sonda 3 yeni kolon
-  const prev = th.slice(0, -3);
+  // 01.12.2026: en sona derece v3 8 kolonu eklendi (önceki 302 kolon aynı)
+  const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
+  assert.deepStrictEqual(th.slice(-8), G3C);
+  const th0 = th.slice(0, -8), prev = th0.slice(0, -3);
   assert.strictEqual(prev.length, 299);
   assert.strictEqual(require('crypto').createHash('sha1').update(prev.join(',')).digest('hex'), 'db53bbb18db8351095f547088c9091bc02a1be7e', 'main\'deki tepeler.csv kolon sırası aynı');
-  assert.deepStrictEqual(th.slice(-3), ['breadth20', 'dumping', 'q24h']);
+  assert.deepStrictEqual(th0.slice(-3), ['breadth20', 'dumping', 'q24h']);
   assert.deepStrictEqual(prev.slice(-8), ['atr2C15', 'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B']);
   assert(w.md.includes('## Dip defteri (özet)') && w.md.includes('Dip adayı: 2 · döndü 1 (%50)') && w.md.includes('- dipler.csv:'), 'MD dip bölümü');
   assert(!/\b(al|sat)\b/i.test(w.md.split('## Dip defteri (özet)')[1].split('## Seviye')[0]), 'al/sat dili yok');

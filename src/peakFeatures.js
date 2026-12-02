@@ -281,6 +281,7 @@ function v3Features(series, s = {}, ctx = {}, o = {}) {
     rsi_1m: num(ta.rsiLast(series.col('1m', 'c', true), s.rsiPeriod || 14), 1),
     bbB_15m: bollinger(series, '15m').bbB_15m ?? null,
     stochCross: st?.cross ?? null,
+    stochK: Number.isFinite(st?.k) ? st.k : null,   // setupScore: Stoch hesaplandı mı (kesişim yoksa v3_stoch5 = 0)
     volx_3m: num(lastClosedVol(series, '3m').x),
     liqShortPct15,
   };

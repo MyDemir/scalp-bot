@@ -434,7 +434,7 @@ app.get('/api/settings', (req, res) => {
 // Tepe defteri özelliklerinden panele giden beyaz liste (214 alanlık fotoğrafın tamamı gitmez).
 // Anahtarlar src/eventLog.js features()/PEAK_COLS/OUTCOME_COLS/AUDIT_COLS adlarıdır; ayrıca `g_*` ve `v3*` önekliler.
 const EVENT_FEAT_KEYS = new Set([
-  'price', 'grade', 'gradeOld', 'gradeVer', 'score', 'hits', 'rsiOk', 'ok', 'checkOk', 'fails',
+  'price', 'grade', 'gradeOld', 'gradeVer', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma', 'score', 'hits', 'rsiOk', 'ok', 'checkOk', 'fails',
   'rsi3', 'rsi5', 'rsi15', 'rsi1h', 'rsi4h', 'rsi3c', 'rsi5c', 'rsi15c', 'rsi1hc', 'rsi4hc',
   'sep3', 'sep5', 'sep15', 'atr5Pct', 'macd3', 'macd5', 'macd15', 'stochK', 'stochD',
   'pumpPct', 'pumpMin', 'pkLv', 'pkLvKind', 'pkLvDist', 'pkLvTouches',
@@ -500,7 +500,7 @@ app.get('/api/events', (req, res) => {
   }
 });
 
-// Tepe sonrası 15 dk 1m yolu: bars = ham fiyat (kayıt girişe göre %; entry * (1 + %/100))
+// Tepe sonrası 1m yolu (60 dk; 02.12.2026 öncesi 15 dk): bars = ham fiyat (kayıt girişe göre %; entry * (1 + %/100))
 app.get('/api/paths/:id', (req, res) => {
   const store = (infoBot._internal || {}).getStore?.();
   const id = String(req.params.id || '');

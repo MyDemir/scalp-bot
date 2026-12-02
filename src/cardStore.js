@@ -4,7 +4,7 @@
  * Kart geçmişi — gönderilen her kart ve hareket uyarısı SQLite'a yazılır, sonrasında fiyat izlenir.
  *
  *   Dosya : <DB_PATH klasörü>/cards.db  (Fly'da /data → deploy sonrası korunur)
- *   Takip : karttan sonraki 15 / 60 / 240 dk'da fiyatın en düşük / en yüksek / kapanış değişimi (%),
+ *   Takip : karttan sonraki 5 / 15 / 30 / 60 dk'da (02.12.2026'dan beri takip 60 dk'da biter; 240 kolonları kalır, boş) fiyatın en düşük / en yüksek / kapanış değişimi (%),
  *           kart anındaki fiyata göre. Kazanç/kayıp hesabı YOK — sınıfları zamanla kıyaslamak için.
  *   Yeniden başlatma: yarım kalan takipler "eksik" işaretlenip kapatılır (kopukluk verisi uydurulmaz).
  *   Saklama: 90 gün.
@@ -20,14 +20,16 @@ const path = require('path');
 const fs   = require('fs');
 
 const MIN = 60_000;
-const WINDOWS = [5, 15, 30, 60, 240];          // kart sonrası (dk) — eski veritabanına eksik sütunlar eklenir
+const WINDOWS = [5, 15, 30, 60, 240];          // kart sonrası (dk) sütunları — eski veritabanına eksik sütunlar eklenir
+const TRACK_MIN = 60;                          // kart takibi bu dakikada biter (done = 1); 240 sütunu yeni satırlarda boş (02.12.2026)
+const TRACK_WINDOWS = WINDOWS.filter(w => w <= TRACK_MIN);
 const KEEP_DAYS = 90;
 const TOUCH_KEEP_DAYS = 60;
 const EVENT_KEEP_DAYS = 60;
 const DIP_KEEP_DAYS = 60;
 const STOUCH_KEEP_DAYS = 60;
 const PATH_KEEP_DAYS = 60;                     // paths: haftalık rapordan sonra purgeBefore ile silinir; bu 60 gün güvenlik ağı
-const PATH_MIN = 15;                           // tepeden sonraki 1m yolu: en çok dakika
+const PATH_MIN = 60;                           // tepeden sonraki 1m yolu: en çok dakika (02.12.2026: 15 → 60; yollar.csv'de 16–60 sona)
 const EVENT_WINDOWS = [5, 15, 30, 60, 240];    // tepe adayı sonrası (dk)
 const TOUCH_SNAPS = [5, 15, 30];
 const SETUP_COLS_DB = [['setup', 'INTEGER'], ['setupS', 'INTEGER'], ['setupPump', 'REAL'], ['v3S', 'INTEGER']];   // cards sonu (yalnız ADD COLUMN)               // seviye teması kısa pencereleri (60 dk ayrıca)
@@ -103,7 +105,8 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     }
     // ⭐ v3 B kurulum kartı (25.11.2026): tablonun sonuna; eski satırlarda boş
     for (const [c, type] of SETUP_COLS_DB) if (!ccols.has(c)) db.exec(`ALTER TABLE cards ADD COLUMN ${c} ${type}`);
-    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = 1 WHERE done = 0').run().changes : 0;
+    // Açılışta yarım takipler kapanır; 60 dk penceresi dolmuşsa (takip artık 60 dk) eksik sayılmaz
+    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = CASE WHEN close60 IS NULL THEN 1 ELSE 0 END WHERE done = 0').run().changes : 0;
     if (n) logger.log(`[GEÇMİŞ] Yeniden başlatma: ${n} yarım takip "eksik" olarak kapatıldı`);
   } catch (err) {
     logger.error(`[GEÇMİŞ] ${file} açılamadı (${err.message}) — kart geçmişi KAPALI, bot çalışmaya devam ediyor`);
@@ -195,14 +198,14 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
         if (c.h > e.hi) e.hi = c.h;
         e.last = c.c;
         const elapsed = c.t + MIN - e.t;
-        for (const w of WINDOWS) {
+        for (const w of TRACK_WINDOWS) {
           if (e.rec[w] || elapsed < w * MIN) continue;
           const p = e.price;
           e.rec[w] = true;
-          const done = w === WINDOWS[WINDOWS.length - 1] ? 1 : 0;
+          const done = w === TRACK_MIN ? 1 : 0;
           safe(() => st.upd[w].run((e.lo - p) / p * 100, (e.hi - p) / p * 100, (e.last - p) / p * 100, done, 0, e.id), 'takip');
         }
-        if (e.rec[WINDOWS[WINDOWS.length - 1]]) { arr.splice(k, 1); openN--; }
+        if (e.rec[TRACK_MIN]) { arr.splice(k, 1); openN--; }
       }
       if (!arr.length) open.delete(symbol);
     },
@@ -211,7 +214,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     sweep(now = Date.now()) {
       for (const [sym, arr] of open) {
         for (let k = arr.length - 1; k >= 0; k--) {
-          if (now - arr[k].t > (WINDOWS[WINDOWS.length - 1] + 15) * MIN) {
+          if (now - arr[k].t > (TRACK_MIN + 15) * MIN) {
             safe(() => st.close.run(arr[k].id), 'kapatma');
             arr.splice(k, 1); openN--;
           }
@@ -393,7 +396,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     recentCards: limit => (safe(() => st.rCards.all(clampLimit(limit)), 'sorgu') || []).map(rowToStat),
     /** Panel: en yeni seviye temasları */
     recentTouches: limit => (safe(() => st.rTouches.all(clampLimit(limit)), 'sorgu') || []).map(rowToTouch),
-    /** Panel: en yeni tepe adayları (+ hasPath: 15 dk yol kaydı var mı); outcome verilirse yalnız o sonuç */
+    /** Panel: en yeni tepe adayları (+ hasPath: tepe sonrası 1m yol kaydı var mı); outcome verilirse yalnız o sonuç */
     recentEvents: (limit, outcome = null) => (safe(() => (outcome ? st.rEventsBy.all(String(outcome), clampLimit(limit)) : st.rEvents.all(clampLimit(limit))), 'sorgu') || [])
       .map(r => ({ ...rowToEvent(r), hasPath: Boolean(r.haspath) })),
     /** Panel: tek yol { id, symbol, t, entry, n, buf:Float32Array [h%,l%,c%]×n } ya da null */
@@ -437,7 +440,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
       for (const [symbol, arr] of open) {
         for (const e of arr) {
           const pct = v => (Number.isFinite(v) && e.price > 0 ? +((v - e.price) / e.price * 100).toFixed(2) : null);
-          out.push({ id: e.id, symbol, t: e.t, price: e.price, chg: pct(e.last), low: pct(e.lo), high: pct(e.hi), done: WINDOWS.filter(w => e.rec[w]) });
+          out.push({ id: e.id, symbol, t: e.t, price: e.price, chg: pct(e.last), low: pct(e.lo), high: pct(e.hi), done: TRACK_WINDOWS.filter(w => e.rec[w]) });
         }
       }
       return out.sort((a, b) => b.t - a.t).slice(0, clampLimit(limit));
@@ -505,7 +508,7 @@ function rowToTouch(r) {
   };
 }
 
-/** yollar.csv sütunları ve satırı: id, symbol, time, entry, n, h1,l1,c1 … h15,l15,c15 (kaydedilmeyen dakika boş) */
+/** yollar.csv sütunları ve satırı: id, symbol, time, entry, n, h1,l1,c1 … h60,l60,c60 (kaydedilmeyen dakika boş; 02.12.2026 öncesi yollar 15 dk, 16–60 boş) */
 const PATH_COLS = ['id', 'symbol', 'time', 'entry', 'n', ...Array.from({ length: PATH_MIN }, (_, i) => [`h${i + 1}`, `l${i + 1}`, `c${i + 1}`]).flat()];
 function pathRow(r) {
   const o = { id: r.id, symbol: r.symbol, time: Number.isFinite(r.t) ? new Date(r.t).toISOString() : null, entry: r.entry, n: r.n };
@@ -513,4 +516,4 @@ function pathRow(r) {
   return o;
 }
 
-module.exports = { createCardStore, PATH_COLS, pathRow, PATH_KEEP_DAYS, DIP_KEEP_DAYS, STOUCH_KEEP_DAYS, rowToDip, rowToSTouch, rowToStat, rowToTouch, rowToEvent, WINDOWS, EVENT_WINDOWS, TOUCH_SNAPS };
+module.exports = { createCardStore, PATH_COLS, PATH_MIN, TRACK_MIN, TRACK_WINDOWS, pathRow, PATH_KEEP_DAYS, DIP_KEEP_DAYS, STOUCH_KEEP_DAYS, rowToDip, rowToSTouch, rowToStat, rowToTouch, rowToEvent, WINDOWS, EVENT_WINDOWS, TOUCH_SNAPS };

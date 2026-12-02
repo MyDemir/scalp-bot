@@ -12,7 +12,7 @@
  *                yatay — ikisi de olmadı
  *   Kayıt    : "düştü" ve "yatay" hep kaydedilir; "devam" en fazla sampleGapMin (5) dk'da bir (pompa boyunca örnek).
  *   Kart     : o coinde adaydan cardBeforeMin (15) dk önce ile düşüşten (yoksa pencere sonundan) 5 dk sonrası arasında kart.
- *   Sonrası  : tepeye göre 5/15/60/240 dk en düşük / en yüksek / kapanış · düşmeden önce en fazla ne kadar yükseldi
+ *   Sonrası  : tepeye göre 5/15/30/60 dk en düşük / en yüksek / kapanış (takip 60 dk'da biter, 02.12.2026; 240 kolonu yeni satırlarda boş) · düşmeden önce en fazla ne kadar yükseldi
  *              (upBeforeDrop) · −%1/−%2/−%3'e kaç dk'da indi (t1/t2/t3) · ilk tam 5dk mum (teyit mumu): kırmızı mı, yutan mı,
  *              önceki mumun dibini kırdı mı, kapanışı tepeye göre %, kapanışından sonraki 60 dk'nın dibi (%)
  *   Fotoğraf : temel göstergeler + 1m–4h + VWAP seti + tepki seviyesi (marketSnap) + ek özellikler (peakFeatures: CVD, mum
@@ -41,16 +41,20 @@ const { extraFeatures, quoteVol24h, EXTRA_COLS, EXTRA_AUDIT_COLS } = require('./
 const { setupScore, SETUP_DEFAULTS, SETUP_VER, FLAGS: SETUP_FLAGS } = require('./setupScore');
 const { basisPct, ENRICH_COLS, LIQ_COLS } = require('./marketData');
 const PKG_VERSION = String(require('../package.json').version ?? '');
-// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h).
-const DATA_VER = '2026.11.25-3';
+// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) yeni kolonları. 02.12.2026: derece v3 = v2 formülü aynen + yeni 3 şart (rsiShort 3/5/15dk RSI ≥ 90 · emaBand 3/5/15dk EMA21 %6–10 · vwap günlük VWAP ≥ 1.5σ), kaçak pompa en fazla 2; gradeV2 = yeni 3 şart olmadan (canlıya 2026.12.02-1 ile birlikte çıkar).
+// 02.12.2026-1: takip 60 dk'da biter (low/high/close240 boş), tepe sonrası 1dk yolu 15 → 60 dk.
+const DATA_VER = '2026.12.02-1';
 
 const MIN = 60_000;
 const TROUGH_MIN = 60;      // dip: tepeden sonraki 60 dk'nın en düşüğü
 const DEFAULTS = {
   pumpPct: 3, pumpLookbackMin: 240, localHighMin: 60,
   peakWindowMin: 15, dropPct: 1.5, contPct: 0, sampleGapMin: 5, cardBeforeMin: 15, cardAfterMin: 5,
-  windows: [5, 15, 30, 60, 240],
+  windows: [5, 15, 30, 60, 240],   // CSV/DB kolonları (240 kolonu kalır, 02.12.2026'dan beri boş)
+  trackMin: 60,                    // takip bu dakikada biter, kayıt yazılır (02.12.2026: 240 → 60, kullanıcı kararı)
 };
+/** Takip edilen pencereler: windows içinden trackMin'e kadar olanlar (artan) */
+const trackedWindows = (E = DEFAULTS) => { const w = [...E.windows].sort((a, b) => a - b); const t = w.filter(x => x <= (E.trackMin ?? DEFAULTS.trackMin)); return t.length ? t : w; };
 
 const num = (v, d = 2) => (v == null || !Number.isFinite(v) ? null : +v.toFixed(d));
 
@@ -104,7 +108,9 @@ const AUDIT_COLS = ['sameBar', 'cardWhen', 'contSkipped', 'rsi15c', 'rsi1hc', 'r
   // v3 kurulum puanı (gölge kayıt, 25.11.2026): setupScore.js; v3B = pompada ilk S≥4 + pompa≥%5 adayı
   'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B',
   // piyasa geneli ve coin büyüklüğü (25.11.2026, en sonda): 15m RSI ≤ 20 coin %, 60 dk'da ≥ %3 düşen coin, son 24 kapanmış 1h quote hacmi
-  'breadth20', 'dumping', 'q24h'];
+  'breadth20', 'dumping', 'q24h',
+  // derece v3 (gradeVer 3, en sonda): grade = v3 (eski v2 şartları + yeni 3 şart: 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ; kaçak pompa tavanı); gradeV2 = yeni 3 şart olmadan v2 formülü
+  'g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
 const FEATURE_COLS = [...BASE_COLS, ...PEAK_COLS, ...TF_COLS, ...VWAP_COLS, ...EXTRA_COLS, 'basisPct', ...LIQ_COLS, ...ENRICH_COLS, ...TROUGH_COLS, ...OUTCOME_COLS, ...AUDIT_COLS];
 
 /** Tepe anının tam fotoğrafı */
@@ -182,7 +188,7 @@ function v3Next(p, e, sc) {
  */
 function createDropLedger(opts = {}) {
   const E = { ...DEFAULTS, ...opts };
-  const W = [...E.windows].sort((a, b) => a - b), WMAX = W[W.length - 1];
+  const W = trackedWindows(E), WMAX = W[W.length - 1];   // takip WMAX (60) dk'da biter; daha uzun pencere kolonları boş kalır
   const state = new Map();     // sym → { cand, lastCommit, open: [], hist: [{t, outcome}], obAt, ob }
   const cards = new Map();     // sym → [{t, grade}]
   let openN = 0;
@@ -190,7 +196,7 @@ function createDropLedger(opts = {}) {
   const v3p = new Map();      // sym → { start, last, b }
   // Kurulum kartı kararı için aynı zincirin commit anındaki aynası (coin başına üç sayı; v3p ile aynı v3Next)
   const v3m = new Map();      // sym → { start, last, b }
-  const PATH_MIN = 15;         // tepeden sonraki 1m yolu: dakika sayısı (onPath verilmezse toplanmaz)
+  const PATH_MIN = 60;         // tepeden sonraki 1m yolu: dakika sayısı (02.12.2026: 15 → 60; onPath verilmezse toplanmaz)
   const st = sym => { let x = state.get(sym); if (!x) { x = { cand: null, lastCommit: 0, skipped: 0, open: [], hist: [], obAt: 0, ob: null, v3card: null, setup: null }; state.set(sym, x); } return x; };
 
   function history(sym, x, t) {
@@ -288,7 +294,7 @@ function createDropLedger(opts = {}) {
     return resolved;
   }
 
-  /** Yol hazırsa (15 dk doldu ya da `force` ile eldekiyle) bir kez dışarı verir */
+  /** Yol hazırsa (PATH_MIN dk doldu ya da `force` ile eldekiyle) bir kez dışarı verir */
   function emitPath(e, force = false) {
     if (!E.onPath || e.pathDone || !e.pn || e.pn < PATH_MIN && !force) return;
     e.pathDone = true;
@@ -508,7 +514,7 @@ function createDropAcc({ s = {}, E = DEFAULTS, sortByT = false } = {}) {
   const mkGroup = () => ({
     n: 0, macd: 0, neg: 0, dip: 0,
     num: Object.fromEntries(DROP_NUM_FIELDS.map(k => [k, numBuf()])),
-    win: Object.fromEntries(E.windows.map(w => [w, numBuf()])), close60: numBuf(), dropMin: numBuf(), upBefore: numBuf(), t2: numBuf(),
+    win: Object.fromEntries(trackedWindows(E).map(w => [w, numBuf()])), close60: numBuf(), dropMin: numBuf(), upBefore: numBuf(), t2: numBuf(),
   });
   const yes = mkGroup(), no = mkGroup();
   const all = Object.fromEntries(DROP_ALL_FIELDS.map(k => [k, numBuf()]));
@@ -531,7 +537,7 @@ function createDropAcc({ s = {}, E = DEFAULTS, sortByT = false } = {}) {
       if (Math.max(f.neg1 || 0, f.neg3 || 0) >= 2) g.neg++;
       if (f.lvZone === 'dip') g.dip++;
       for (const k of DROP_NUM_FIELDS) g.num[k].push(f[k]);
-      for (const w of E.windows) g.win[w].push(r.out?.[w]?.low);
+      for (const w of trackedWindows(E)) g.win[w].push(r.out?.[w]?.low);
       g.close60.push(r.out?.[60]?.close); g.dropMin.push(r.dropMin); g.upBefore.push(f.upBeforeDrop); g.t2.push(f.t2);
       if (!r.card) {
         const fs = (f.fails || '').split('|').filter(Boolean);
@@ -604,7 +610,7 @@ function createDropAcc({ s = {}, E = DEFAULTS, sortByT = false } = {}) {
           `Gün ${sgm(mdAll('vwD_sig'))} · Hafta ${sgm(mdAll('vwW_sig'))} · Ay ${sgm(mdAll('vwM_sig'))}`,
           `90dk ${sgm(mdAll('vw90_sig'))} · pompa dibi VWAP ${pS(mdAll('avwLow_pct'))}`].join('\n'),
         ['📉 <b>Tepeden sonra</b> (medyan)',
-          ...E.windows.map(w => cmp(`${w >= 60 ? `${w / 60} s` : `${w} dk`} en düşük`, g => pS(g.win[w].median()))),
+          ...trackedWindows(E).map(w => cmp(`${w >= 60 ? `${w / 60} s` : `${w} dk`} en düşük`, g => pS(g.win[w].median()))),
           cmp('60 dk kapanış', g => pS(g.close60.median())),
           cmp('Düşüşe kadar', g => { const v = g.dropMin.median(); return v == null ? '—' : `${Math.round(v)} dk`; }),
           cmp('Düşmeden önce en fazla', g => pS(g.upBefore.median(), 2)),
@@ -641,7 +647,7 @@ function dropText(allRows, { title = '', s = {}, E = DEFAULTS, counts = null } =
 
 /** [ad, alan (varlık için), koşul] — alan null olan adaylar o satırda sayılmaz */
 const CANDS = [
-  ['RSI 3/5/15dk hepsi eşikte', 'hits', f => f.hits >= 3],
+  ['RSI 3/5/15 hepsi eşikte', 'hits', f => f.hits >= 3],
   ['RSI 1s ≥ 80', 'rsi1h', f => f.rsi1h >= 80],
   ['RSI 4s ≥ 70', 'rsi4h', f => f.rsi4h >= 70],
   ['Negatif tepe ≥ 2 (1/3dk)', 'neg1', f => Math.max(f.neg1 || 0, f.neg3 || 0) >= 2],
@@ -762,7 +768,7 @@ function teyitText(rows, { title = '', E = DEFAULTS, minN = 5 } = {}) {
 • Satır: o durum varken / yokken adayların yüzde kaçı düştü, parantezde varken adet (en az ${minN}). Fark ≥ 3 puan olanlar
 • Aynı pompadan birden fazla aday olabilir (devam en fazla ${E.sampleGapMin} dk'da bir) — adaylar birbirinden bağımsız değildir
 • 5dk teyit mumu: tepeden sonraki ilk tam 5dk mum; oran mumun kapanışından sonraki 60 dk'ya göre
-• CSV: sameBar = sonuç mumunda iki eşik birden vardı · cardWhen = kart tepeye göre önce/arada/sonra · contSkipped = atlanan devam adayı · rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c = kapanmış mumlu RSI · sep3c/sep5c = kapanmış mumlu ayrışma · dropC15/lowC15/closeC60 = giriş kapanışından ölçü · cfg* = kayıt anı ayarı · wick_/clv_ 5mc/15mc = kapanmış mum · bar5Pct/bar15Pct = tepe mumunun yüzdesi · volPeakXc = tepe 1dk hacmi / pompa süresindeki (tepe hariç) 1dk mumların ortalaması (payda gerçekte bulunan mum sayısı; kapanmış mum değil) · miss60 = eksik dk · futQ60t/spotQ60 = 60 dk pencere (tepe anında biten) · inc* = eksik 1m'li mum · lvZoneHiN/LoN, pkLvTouchUp/Dn = seviye bölgesi/test sayısı · gradeOld, g_*, cfgGrade* = derece denetimi (gradeVer 2)
+• CSV: sameBar = sonuç mumunda iki eşik birden vardı · cardWhen = kart tepeye göre önce/arada/sonra · contSkipped = atlanan devam adayı · rsi15c/rsi1hc/rsi4hc/rsi3c/rsi5c = kapanmış mumlu RSI · sep3c/sep5c = kapanmış mumlu ayrışma · dropC15/lowC15/closeC60 = giriş kapanışından ölçü · cfg* = kayıt anı ayarı · wick_/clv_ 5mc/15mc = kapanmış mum · bar5Pct/bar15Pct = tepe mumunun yüzdesi · volPeakXc = tepe 1dk hacmi / pompa süresindeki (tepe hariç) 1dk mumların ortalaması (payda gerçekte bulunan mum sayısı; kapanmış mum değil) · miss60 = eksik dk · futQ60t/spotQ60 = 60 dk pencere (tepe anında biten) · inc* = eksik 1m'li mum · lvZoneHiN/LoN, pkLvTouchUp/Dn = seviye bölgesi/test sayısı · gradeOld, gradeV2, g_*, cfgGrade* = derece denetimi (gradeVer 3: grade = eski şartlar + yeni 3 şart; gradeV2 = yeni 3 şart olmadan)
 • Kazanç/kayıp değildir, "eşlik eden durum"dur; az örnekte farklar tesadüf olabilir</blockquote>`,
   ].filter(Boolean);
   return parts.join('\n\n').slice(0, 4096);
@@ -804,4 +810,4 @@ function flatDrop(r, windows = DEFAULTS.windows) {
 }
 const dropCols = (windows = DEFAULTS.windows) => Object.keys(flatDrop({ out: {}, feat: {} }, windows));
 
-module.exports = { createDropAcc, v3Next, fromEntry, sepClosed, teyitText, teyitRows, createTeyitAcc, slimDrop, DROP_REPORT_FIELDS, csvLine, csvHeader, CANDS, createDropLedger, createPeakLedger, features, peakFeatures, FEATURE_COLS, TROUGH_COLS, OUTCOME_COLS, DEFAULTS, dropText, toCsv, flatDrop, dropCols };
+module.exports = { trackedWindows, createDropAcc, v3Next, fromEntry, sepClosed, teyitText, teyitRows, createTeyitAcc, slimDrop, DROP_REPORT_FIELDS, csvLine, csvHeader, CANDS, createDropLedger, createPeakLedger, features, peakFeatures, FEATURE_COLS, TROUGH_COLS, OUTCOME_COLS, DEFAULTS, dropText, toCsv, flatDrop, dropCols };
