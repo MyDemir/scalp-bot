@@ -78,6 +78,8 @@ inmeden) 3m/5m/15m kapanışından gelen yeni kart **yalnız derece serideki en 
 direnç değişiklikleri sonraki karta birikir. Sahte kırılım, hacimli mum ve ⚡ hareket her zaman kart olur. 18–20.10 verisinde
 769 kart → 196 (seri başına medyan 3 → 1); atlanan kartlar dereceyi değiştirmeyen tekrarlardı.
 
+**Kart neden gelmedi?** `/coin ETH` kartın ardından ikinci bir mesaj ("🔎 ETHUSDT kart şartları") gönderir. En üstteki satır ilk engeli söyler (susturma, RSI/direnç şartı, seri kuralı, yeni bilgi yok) ya da "şartlar sağlanıyor" der ve sonraki 3m/5m/15m kapanış saatlerini (TSİ) yazar. Altında her şart ✅/❌ ve gerçek değer + eşikle sıralanır; derece v3 şartları da aynı biçimde listelenir. Mesaj yalnız okur: kart ve derece kuralları değişmez.
+
 **Seri içi patlama:** bir coinde kart gittikten sonra seri sürerken (kapanmış 15m RSI 75'in altına inmeden)
 gelen hacimli 1m mum, o an **15m RSI ≥ 85** ise (`seriesMinRsi15m`) şart aranmadan kart olur (`#SERI`). 15m RSI 85'in altına
 inmişse (sert satış mumu RSI'ı düşürdüyse) kart gelmez — sürekli hacim bildirimi olmasın diye. `/ayarlar` → "Seri patlama" ile kapatılabilir.
@@ -413,7 +415,7 @@ geçmişi, yanda son 7 günün etiket güncellemeleri. Taker alış "piyasa emri
 |---|---|---|
 | `/ayarlar` | herkes görür, yöneticiler değiştirir (Grafik RSI herkese açık) | ana sayfa: 5 bölüm + özet değerler (📊 Kart · 🎯 Direnç · 🏅 Derece · 🖼 Grafik · 🌐 İzlenen coinler; toplam 30 ayar) → bölüm: her ayar bir buton (aç-kapa ayarları tek dokunuşla) → sayısal ayar: kendi sayfasında −5/−1/+1/+5 adım ve ↺ Varsayılan · ana sayfada **↺ Tümünü varsayılana döndür**, bölümde **↺ Bu bölümü varsayılana döndür** (değişen ayarları listeleyip onay ister). Menüde olmayan ayarlar (hacimli mum, akış, Ichimoku, RSI periyodu …) silinmedi: `/ayar liste` ile görünür, `/ayar anahtar değer` ile değişir |
 | `/ayar anahtar değer` · `/ayar liste` · `/ayar sifirla` | yönetici | ör. `/ayar rsiMin 95`, `/ayar chartFib kapat`; `/ayar` (argümansız) ya da `/ayar liste` menüdekiler dahil tüm anahtarları, kısa adı ve güncel değeri yazar (yalnız okuma); `sifirla` tüm ayarları varsayılana döndürür ve kaç ayarın değiştiğini yazar |
-| `/coin ETH` | herkes | coinin anlık durumu (şart aranmadan) |
+| `/coin ETH` | herkes | coinin anlık durumu (şart aranmadan) + ikinci mesaj "🔎 kart şartları": RSI/direnç/ayrışma şartları, kart neden gelmeyebilir (susturma, seri kuralı, yeni bilgi yok, sonraki 3m/5m/15m kapanış saatleri), derece v3 şartları ve son kart. Yalnız okur; izlenmeyen coinde 24s hacim ve `minVolumeM` yazar (/coin başına +1 mesaj) |
 | `/sustur [ETH [dk]]` | liste herkes, sustur/aç yönetici | argümansız: susturulanlar listesi · `/sustur ETH 30`: sustur (varsayılan 60 dk) · `/sustur ETH 0`: susturmayı aç. Eski `/ac` ve `/sessiz` çalışır, menüde ve `/yardim`'da görünmez |
 | `/takip [ETH]` | liste herkes, ekle-çıkar yönetici | takipteki coinlerin kartları her zaman sesli |
 | `/gecmis ETH [adet]` · `/istatistik [gün]` | herkes | kart geçmişi ve sınıf istatistiği |
