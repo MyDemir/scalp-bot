@@ -442,7 +442,8 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   assert.strictEqual(pk.feat.cfgVer, require('../package.json').version, 'cfgVer package.json sürümü');
   assert.strictEqual(pk.feat.dataVer, '2026.12.01-1', 'dataVer elle artırılan sürüm');
   assert(pk.feat.gradeOld <= pk.feat.gradeV2 || pk.feat.gradeV2 === 0, 'gradeOld ≤ gradeV2 (macd/stoch yalnız artırır)');
-  assert.strictEqual(pk.feat.grade, pk.feat.grade === 0 ? 0 : Math.min(pk.feat.lvName ? 4 : 3, 1 + pk.feat.g_rsiShort + pk.feat.g_emaBand + pk.feat.g_vwap), 'grade = v3 formülü (kayıttan yeniden kurulur)');
+  { const f = pk.feat, raw = Math.min(4, 1 + f.g_h1 + f.g_rsiShort + f.g_emaBand + f.g_vwap), cap = Math.min(f.g_runaway ? 2 : 4, f.lvName ? 4 : 3);
+    assert.strictEqual(f.grade, f.grade === 0 ? 0 : Math.min(raw, cap), 'grade = v3 formülü (kayıttan yeniden kurulur: 1 + h1 + rsiShort + emaBand + vwap, kaçak 2, dirençsiz 3)'); }
   assert(sc.length > 0, 'gerçek kart üretildi: ' + sc.length);
   const card = sc[0];
   for (const k of [...GC, ...G3C]) assert(card.gradeAudit[k] != null, 'kart gradeAudit: ' + k);

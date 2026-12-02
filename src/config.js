@@ -8,13 +8,15 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
-    // Derece v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı canlı deneme): 1 + sağlanan şart, en fazla 4; yalnız kısa dilimler
-    //   (1s/4s RSI ve kaçak pompa tavanı dereceyi etkilemez; direnç yoksa en fazla gradeNoLevelMax aynen)
+    // Derece v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı canlı deneme): 1 + sağlanan şart, en fazla 4 —
+    //   1s RSI gradeRsi1h–gradeRsi1hMax · 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ;
+    //   kaçak pompa (1s ≥ gradeRsi1hMax / 4s ≥ gradeRsi4hMax) en fazla gradeRunawayMax; direnç yoksa en fazla gradeNoLevelMax
     gradeRsiShort:  90,      // 3m, 5m VE 15m RSI ≥
     gradeEmaMin:    6,       // 3m, 5m VE 15m EMA21 uzaklığı en az % …
     gradeEmaMax:    10,      // … en fazla %
     gradeVwapSigma: 1.5,     // günlük VWAP σ konumu ≥ (kartlar.csv vwapSigma)
-    // Aşağıdaki eski (v2) derece anahtarları v3 derecesini etkilemez; g_* / gradeV2 / gradeOld kaydı için tutulur.
+    // Aşağıdaki derece anahtarlarından gradeRsi1h, gradeRsi1hMax, gradeRsi4hMax, gradeRunawayMax v3'te de kullanılır;
+    // gradeRsi15m, gradeAtr5Pct, gradeRsi3m, gradeMacd5m, gradeStoch5m yalnız v2 kaydı (g_* / gradeV2 / gradeOld) içindir.
     // v2: 1 + sağlanan şart (EMA21 ayrışma · 1s RSI ≥ gradeRsi1h · 15m RSI ≥ gradeRsi15m …)
     //   18–20.10 verisi (769 kart, 60 dk sonra aşağıda): 0 şart %14 · 1 → %28 · 2 → %61 · 3 → %72 (kontrol listesi skoru 3 → %47)
     gradeRsi1h:    80,

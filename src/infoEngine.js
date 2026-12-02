@@ -199,11 +199,12 @@ function checklist(snap, s) {
 }
 
 /**
- * Derece şartları. v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı): yalnız kısa zaman dilimleri —
+ * Derece şartları. v3 (gradeVer 3, 01.12.2026, kullanıcı onaylı; 02.12.2026 düzeltmesi: 1s RSI şartı ve kaçak pompa tavanı kalır) —
+ *   h1:       1s RSI gradeRsi1h (80) – gradeRsi1hMax (88) bandında (v2'deki şartın aynısı)
  *   rsiShort: 3m, 5m VE 15m RSI ≥ gradeRsiShort (90)
  *   emaBand:  3m, 5m VE 15m EMA21 uzaklığı gradeEmaMin (6) ≤ % ≤ gradeEmaMax (10)
  *   vwap:     günlük VWAP σ konumu (snap.vwap.pos = kartlardaki vwapSigma, yuvarlanmamış) ≥ gradeVwapSigma (1.5)
- * 1s/4s RSI (h1 şartı, kaçak pompa tavanı) v3 derecesini ETKİLEMEZ.
+ * Kaçak pompa (1s ≥ gradeRsi1hMax ya da 4s ≥ gradeRsi4hMax) → en fazla gradeRunawayMax (2), v3'te de.
  * Eski (v2) şartlar kayıt için hesaplanmaya devam eder (g_*; gradeV2 / gradeOld kayıttan yeniden kurulabilsin):
  *   sep (3m/5m ayrışma ≥ sepPct2) · h1 (1s RSI gradeRsi1h–gradeRsi1hMax) · r15 · atr · macd · stoch · rsi3hi · runaway.
  *   v2 notu: 18–20.10'da tepe adayıyla eşleşen 374 kartta ATR şartıyla derece 4: 28 kart (6 coin) %75 aşağıda;
@@ -234,9 +235,11 @@ function gradeConds(snap, s) {
 
 const capLevel = (snap, s, g) => (!snap.level ? Math.min(g, s.gradeNoLevelMax ?? 3) : g);
 
-/** v3 derece, şart bayrakları verilmiş olarak: 1 + rsiShort + emaBand + vwap (en fazla 4); seviye tavanı aynen, kaçak pompa tavanı yok. */
+/** v3 derece, şart bayrakları verilmiş olarak: 1 + h1 + rsiShort + emaBand + vwap (en fazla 4); kaçak pompa ve seviye tavanı aynen. */
 function gradeFrom(snap, s, c) {
-  return capLevel(snap, s, Math.min(4, 1 + c.rsiShort + c.emaBand + c.vwap));
+  let g = Math.min(4, 1 + c.h1 + c.rsiShort + c.emaBand + c.vwap);
+  if (c.runaway) g = Math.min(g, s.gradeRunawayMax ?? 2);
+  return capLevel(snap, s, g);
 }
 
 /** v2 derece (gradeVer 2 formülü; yalnız kayıt/kıyas): 1 + sep+h1+r15+atr+macd+stoch+rsi3hi, kaçak pompa ve seviye tavanı. */

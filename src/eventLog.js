@@ -41,7 +41,7 @@ const { extraFeatures, quoteVol24h, EXTRA_COLS, EXTRA_AUDIT_COLS } = require('./
 const { setupScore, SETUP_DEFAULTS, SETUP_VER, FLAGS: SETUP_FLAGS } = require('./setupScore');
 const { basisPct, ENRICH_COLS, LIQ_COLS } = require('./marketData');
 const PKG_VERSION = String(require('../package.json').version ?? '');
-// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) = 1 + rsiShort (3/5/15dk RSI ≥ 90) + emaBand (3/5/15dk EMA21 %6–10) + vwap (günlük VWAP ≥ 1.5σ), 1s/4s ve kaçak tavanı yok; v2 derece gradeV2'de.
+// Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) = 1 + h1 (1s RSI 80–88) + rsiShort (3/5/15dk RSI ≥ 90) + emaBand (3/5/15dk EMA21 %6–10) + vwap (günlük VWAP ≥ 1.5σ), kaçak pompa en fazla 2; v2 derece gradeV2'de.
 const DATA_VER = '2026.12.01-1';
 
 const MIN = 60_000;
@@ -105,7 +105,7 @@ const AUDIT_COLS = ['sameBar', 'cardWhen', 'contSkipped', 'rsi15c', 'rsi1hc', 'r
   'v3S', 'v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq', 'v3B',
   // piyasa geneli ve coin büyüklüğü (25.11.2026, en sonda): 15m RSI ≤ 20 coin %, 60 dk'da ≥ %3 düşen coin, son 24 kapanmış 1h quote hacmi
   'breadth20', 'dumping', 'q24h',
-  // derece v3 (gradeVer 3, 01.12.2026, en sonda): grade = v3 (3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ); gradeV2 = eski v2 formülü
+  // derece v3 (gradeVer 3, 01.12.2026, en sonda): grade = v3 (1s RSI bandı · 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ; kaçak pompa tavanı); gradeV2 = eski v2 formülü
   'g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
 const FEATURE_COLS = [...BASE_COLS, ...PEAK_COLS, ...TF_COLS, ...VWAP_COLS, ...EXTRA_COLS, 'basisPct', ...LIQ_COLS, ...ENRICH_COLS, ...TROUGH_COLS, ...OUTCOME_COLS, ...AUDIT_COLS];
 
