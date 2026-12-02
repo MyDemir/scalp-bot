@@ -166,8 +166,14 @@ function formatCard(card, s, opt = {}) {
 
   const tgt = targetLine(snap, card.price), lvd = snap.level, lg = snap.fibLeg, dc = snap.discovery;
   const shownLvKey = lvd ? `${lvd.name}@${lvd.value}` : null;
+  // Majör direnç: fiyatın üstündeki, en az 2 kez destek (pivot dip) olmuş haftalık/günlük bölge — destekten dirence dönmüş;
+  // en yakını. Yalnız bilgi satırı, derece ve kart oluşumuna girmez. Gösterilen direnç aynı bölgeyse tekrar yazılmaz.
+  const major = (snap.levels || [])
+    .filter(l => l.kind === 'zone' && l.zoneInfo && l.zoneInfo.loN >= 2 && l.value > card.price && Math.abs(l.dist) <= 50 && `${l.name}@${l.value}` !== shownLvKey)
+    .sort((a, b) => a.value - b.value || (b.zoneInfo.weekly ? 1 : 0) - (a.zoneInfo.weekly ? 1 : 0))[0] || null;
+  const majorKey = major ? `${major.name}@${major.value}` : null;
   const others = (snap.levels || [])
-    .filter(l => l.value > card.price && l.kind !== 'fib' && l.kind !== 'swing' && `${l.name}@${l.value}` !== shownLvKey && Math.abs(l.dist) <= 50)
+    .filter(l => l.value > card.price && l.kind !== 'fib' && l.kind !== 'swing' && `${l.name}@${l.value}` !== shownLvKey && `${l.name}@${l.value}` !== majorKey && Math.abs(l.dist) <= 50)
     .sort((a, b) => a.value - b.value).slice(0, 3);
   sec('🎯 <b>Direnç ve hedef</b>', [
     lvd ? levelLine(snap, s) : null,
@@ -179,6 +185,7 @@ function formatCard(card, s, opt = {}) {
     dc ? `🚀 Kırılan: ${esc(dc.broken.name)} ${px(dc.broken.value)} (${pa((card.price - dc.broken.value) / dc.broken.value * 100)} aşağıda)` : null,
     dc ? (dc.above ? `Sonraki direnç: ${esc(dc.above.name)} ${px(dc.above.value)} (${pa((dc.above.value - card.price) / card.price * 100)} yukarıda)` : 'Sonraki direnç: yok') : null,
     dc?.ext.length ? `Fib uzantı: ${dc.ext.map(x => `${x.r} → ${px(x.value)} (+${pa((x.value - card.price) / card.price * 100, 1)})`).join(' · ')}` : null,
+    major ? `🧱 Majör direnç (eski destek): ${px(major.zoneInfo.lo)}–${px(major.zoneInfo.hi)} (${pa((major.zoneInfo.lo - card.price) / card.price * 100, 1)} yukarıda) · ${major.zoneInfo.weekly ? 'haftalık' : 'günlük'} · ${major.zoneInfo.loN} kez destek${major.zoneInfo.hiN ? ` · ${major.zoneInfo.hiN} kez direnç` : ''} · son temas ${dmy(major.zoneInfo.last)}` : null,
     others.length ? `Üstteki dirençler: ${others.map(l => `${esc(l.name)} ${px(l.value)} (${pa(l.dist, 1)})`).join(' · ')}` : null,
     tgt ? `📏 ${tgt}` : null,
   ]);
