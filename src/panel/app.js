@@ -11,8 +11,11 @@
  */
 
 const TZ = 'Europe/Istanbul';
-const FWD_WINDOWS = [5, 15, 30, 60, 240];
-const PATH_MIN = 15;
+const FWD_WINDOWS = [5, 15, 30, 60];   // 02.12.2026: takip 60 dk'da biter; 240 kolonu boş olduğu için gösterilmez
+const PATH_MIN = 60;                    // tepe sonrası 1m yolu (02.12.2026: 15 → 60)
+const PATH60_SINCE = Date.UTC(2026, 11, 2);   // bundan önceki yollar 15 dk kaydedildi
+/** Yolun beklenen uzunluğu: eski (15 dk) kayıt mı, yeni (60 dk) mı */
+const pathMinOf = p => (Array.isArray(p?.bars) && p.bars.length <= 15 && isNum(p?.t) && Number(p.t) < PATH60_SINCE ? 15 : PATH_MIN);
 const EMPTY_NOTE = 'Haftalık rapordan sonra kayıtlar silinir; yeni veri birikiyor.';
 
 // ── Kaçış ──────────────────────────────────────────────────────────────────
@@ -323,7 +326,7 @@ function renderEventDetail(e) {
     return `<div class="fwd-c ${x && isNum(x.close) ? (x.close < 0 ? 'dn' : 'up') : 'wait'}" title="${x ? escapeHtml(`en düşük ${fmtPct(x.low)} · en yüksek ${fmtPct(x.high)}`) : 'kayıt yok'}"><span class="fwd-w">${w} dk</span><span class="fwd-v">${x ? fmtPct(x.close) : '—'}</span></div>`;
   }).join('');
   return `<div class="ev-detail">
-<div class="ev-path" data-path-for="${escapeHtml(e.id)}">${e.hasPath ? '<div class="muted">Yol yükleniyor…</div>' : '<div class="muted">Bu aday için 15 dk yol kaydı yok.</div>'}</div>
+<div class="ev-path" data-path-for="${escapeHtml(e.id)}">${e.hasPath ? '<div class="muted">Yol yükleniyor…</div>' : '<div class="muted">Bu aday için 1m yol kaydı yok.</div>'}</div>
 <div class="ev-info">
 <div class="fwd"><div class="fwd-h">Tepe sonrası fiyat (tepe fiyatına göre, kapanış)</div><div class="fwd-grid">${outs}</div></div>
 ${gradeFlagsHtml(f)}
@@ -333,7 +336,7 @@ ${shadow.length ? `<h4>v3 skoru <span class="shadow-tag">gölge</span></h4><p cl
 }
 
 /**
- * 15 dk 1m yolu, inline SVG (CSP'ye uygun: betik yok, renkler app.css sınıflarından).
+ * Tepe sonrası 1m yolu (60 dk; 02.12.2026 öncesi kayıtlar 15 dk), inline SVG (CSP'ye uygun: betik yok, renkler app.css sınıflarından).
  * bars: [{h,l,c}] ham fiyat; çizim tepe fiyatına (entry) göre %.
  */
 function pathSvg(path, { width = 600, height = 190, dropMin = null } = {}) {
@@ -347,7 +350,7 @@ function pathSvg(path, { width = 600, height = 190, dropMin = null } = {}) {
   const pad = Math.max(0.2, (hi - lo) * 0.08);
   lo -= pad; hi += pad;
   const W = Math.max(260, Math.floor(width)), H = height, L = 46, R = 10, T = 12, B = 24;
-  const slots = Math.max(PATH_MIN, bars.length);
+  const full = pathMinOf(path), slots = Math.max(full, bars.length);
   const x = i => L + (i + 0.5) / slots * (W - L - R);
   const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const f1 = v => v.toFixed(1);
@@ -359,7 +362,7 @@ function pathSvg(path, { width = 600, height = 190, dropMin = null } = {}) {
     parts.push(`<line class="${v === 0 ? 'pc-zero' : 'pc-grid'}" x1="${L}" x2="${W - R}" y1="${f1(y(v))}" y2="${f1(y(v))}"/>`);
     parts.push(`<text class="pc-lbl" x="${L - 6}" y="${f1(y(v) + 4)}" text-anchor="end">${v === 0 ? '0' : fmtPct(v, 1)}</text>`);
   }
-  for (const m of [1, 5, 10, 15]) if (m <= slots) parts.push(`<text class="pc-lbl" x="${f1(x(m - 1))}" y="${H - 6}" text-anchor="middle">${m}</text>`);
+  for (const m of slots > 15 ? [1, 10, 15, 30, 45, 60] : [1, 5, 10, 15]) if (m <= slots) parts.push(`<text class="pc-lbl" x="${f1(x(m - 1))}" y="${H - 6}" text-anchor="middle">${m}</text>`);
   if (isNum(dropMin) && dropMin >= 1 && dropMin <= slots) {
     const dx = f1(x(Number(dropMin) - 1));
     parts.push(`<line class="pc-drop" x1="${dx}" x2="${dx}" y1="${T}" y2="${H - B}"/><text class="pc-lbl pc-drop-t" x="${f1(x(Number(dropMin) - 1) + 4)}" y="${H - B - 4}" text-anchor="start">düşüş ${escapeHtml(dropMin)}. dk</text>`);
@@ -370,7 +373,7 @@ function pathSvg(path, { width = 600, height = 190, dropMin = null } = {}) {
   pts.forEach((p, i) => { if (p.c !== null) parts.push(`<circle class="pc-dot" cx="${f1(x(i))}" cy="${f1(y(p.c))}" r="2.6"/>`); });
   const n = bars.length;
   return `<svg class="pathchart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tepe sonrası ${n} dakikalık yol">${parts.join('')}</svg>` +
-    `<div class="muted small">Tepe fiyatı ${escapeHtml(fmtPx(entry))} · ${n}/${PATH_MIN} dk kayıtlı · çizgi 1m kapanış, dikey çubuk 1m tepe–dip, yatay kesikli çizgi tepe fiyatı (0).${n < PATH_MIN ? ' Kalan dakikalar kaydedilmedi; uydurulmaz.' : ''}</div>`;
+    `<div class="muted small">Tepe fiyatı ${escapeHtml(fmtPx(entry))} · ${n}/${full} dk kayıtlı · çizgi 1m kapanış, dikey çubuk 1m tepe–dip, yatay kesikli çizgi tepe fiyatı (0).${n < full ? ' Kalan dakikalar kaydedilmedi; uydurulmaz.' : ''}</div>`;
 }
 
 // ── Kapsam şeridi ──────────────────────────────────────────────────────────
@@ -1086,7 +1089,7 @@ function initPanel() {
     const now = Date.now();
     const open = d.open || [];
     $('open-count').textContent = `(${open.length})`;
-    $('open-tracks').innerHTML = open.length ? open.map(o => renderOpenTrack(o, now)).join('') : '<tr><td colspan="6" class="empty">Şu an sonrası izlenen kart yok (kart sonrası 240 dk izlenir).</td></tr>';
+    $('open-tracks').innerHTML = open.length ? open.map(o => renderOpenTrack(o, now)).join('') : '<tr><td colspan="6" class="empty">Şu an sonrası izlenen kart yok (kart sonrası 60 dk izlenir).</td></tr>';
     $('series-list').innerHTML = errBox('tracking') + ((d.series || []).length ? d.series.map(renderSeriesItem).join('') : '<div class="muted">Süren kart serisi yok.</div>');
     $('moves-list').innerHTML = (d.moves || []).length ? d.moves.map(renderMoveItem).join('') : '<div class="muted">Bugün ⚡ 1 dk hareket sayılmadı.</div>';
     $('watch-list').innerHTML = renderWatch(d.follows, d.muted);

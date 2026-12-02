@@ -115,6 +115,7 @@ module.exports = {
     cardBeforeMin:  15,    // "kartlı": tepeden 15 dk önce …
     cardAfterMin:   5,     // … ile düşüşten 5 dk sonrası arasında kart
     windows:        [5, 15, 30, 60, 240],   // sonrası pencereleri (dk) — cards.db sütunları (cardStore EVENT_WINDOWS) ile aynı olmalı
+    trackMin:       60,    // takip bu dakikada biter, kayıt yazılır (02.12.2026: 240 → 60; 240 kolonu kalır, boş)
   },
 
   // Dip defteri (src/dipLog.js) — yalnız kayıt/istatistik, kartı etkilemez; Telegram ayarı yok
@@ -130,6 +131,7 @@ module.exports = {
     cardBeforeMin:   15,
     cardAfterMin:    5,
     windows:         [5, 15, 30, 60, 240],   // cardStore EVENT_WINDOWS ile aynı olmalı
+    trackMin:        60,    // takip bu dakikada biter (02.12.2026: 240 → 60; 240 kolonu ve closeC240 boş)
   },
 
   autoFilter: {

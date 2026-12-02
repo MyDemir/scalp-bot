@@ -30,7 +30,7 @@ function run(livePath, { overrides = {}, cards = [], opts = {}, ctx = {}, sets =
     const closedTfs = S.apply1m(c);
     if (stepCards) { const k = eng.step(S, closedTfs, sets, trk, ctx); if (k) stepCards.push(k); }
     for (const k of cards) if (k.t === c.t + MIN) L.noteCard('DROPUSDT', k.t, k.grade);
-    ev.push(...L.observe(S, sets, ctx));
+    for (const x of L.observe(S, sets, ctx)) { Object.defineProperty(x, '_at', { value: c.t + MIN, enumerable: false }); ev.push(x); }   // _at: kaydın yazıldığı an
   }
   return { ev, L, m1, base: hist.length };
 }
@@ -53,8 +53,14 @@ assert.strictEqual(e.price, 106.3);
 assert.strictEqual(e.t, t0 + (hist.length + peakIdx) * MIN + MIN, 'tepe = tepe mumunun kapanışı');
 assert(e.dropMin >= 2 && e.dropMin <= 8, 'düşüşe kadar dk: ' + e.dropMin);
 assert(!e.card && e.cardGrade == null);
-for (const w of [5, 15, 60, 240]) assert(e.out[w] && e.out[w].low < 0 && Number.isFinite(e.out[w].close), 'pencere ' + w);
-assert(e.out[15].low <= -1.5 && e.out[240].close < -1.5);
+for (const w of [5, 15, 30, 60]) assert(e.out[w] && e.out[w].low < 0 && Number.isFinite(e.out[w].close), 'pencere ' + w);
+assert(e.out[15].low <= -1.5 && e.out[60].close < -1.5);
+// 02.12.2026: takip 60 dk'da biter — kayıt tam 60. dakikada yazılır, 240 penceresi yok (CSV/DB kolonu kalır, boş)
+assert.strictEqual(e.out[240], undefined, '240 dk penceresi yok');
+assert.strictEqual(e._at - e.t, 60 * MIN, 'kayıt 60. dakikada yazıldı: ' + (e._at - e.t) / MIN);
+assert(ev.every(x => x._at - x.t === 60 * MIN && x.out[60] && !x.out[240]), 'tüm kayıtlar 60. dk\'da, 240 yok');
+{ const fr = flatDrop(e); assert(fr.low240 === null && fr.high240 === null && fr.close240 === null && fr.low60 != null, '240 kolonları boş, 60 dolu'); }
+assert.strictEqual(e.feat.dataVer, '2026.12.02-1');
 assert(Math.abs(e.feat.pumpPct - 6.3) < 0.4 && e.feat.pumpMin >= 40, 'pompa: ' + e.feat.pumpPct + ' / ' + e.feat.pumpMin + ' dk');
 assert(e.feat.rsi3 > 80 && e.feat.rsi5 > 80 && e.feat.rsi15 > 70, 'tepe RSI: ' + [e.feat.rsi3, e.feat.rsi5, e.feat.rsi15]);
 assert(e.feat.sep3 > 1 && e.feat.sep15 > e.feat.sep3 * 0.5 && typeof e.feat.fails === 'string' && Number.isFinite(e.feat.atr5Pct));
@@ -73,7 +79,7 @@ assert(typeof e.feat.pkNear === 'string' && (e.feat.pkLv == null || Math.abs(e.f
 assert(e.feat.trPct < -1.5 && e.feat.trMin > 0 && e.feat.trMin <= 60 && !e.feat.trFalling && typeof e.feat.trNear === 'string', 'dip: ' + JSON.stringify({ trPct: e.feat.trPct, trMin: e.feat.trMin, trLv: e.feat.trLv, trEma: e.feat.trEma }));
 console.log('olay:', JSON.stringify({ ...e, feat: Object.fromEntries(Object.entries(e.feat).slice(0, 22)) }));
 ok(`Tepe/dip: 1m–4h göstergeleri (RSI 1m ${e.feat.rsi_1m}, 4h ${e.feat.rsi_4h}), VWAP gün ${e.feat.vwD_sig}σ / pompa dibi VWAP +%${e.feat.avwLow_pct}, tepki "${e.feat.pkLv ?? 'yok'}", dip %${e.feat.trPct} (${e.feat.trMin}. dk) "${e.feat.trLv ?? 'yok'}" · EMA21: ${e.feat.trEma}`);
-ok(`Pompa +%${e.feat.pumpPct} (${e.feat.pumpMin} dk) → tepe 106.3, ${e.dropMin}. dk'da −%1.5; tepe anı RSI 3/5/15dk ${e.feat.rsi3}/${e.feat.rsi5}/${e.feat.rsi15}, EMA21 3dk +%${e.feat.sep3}, eksik şart "${e.feat.fails || '—'}"; sonrası 5/15/60/240 dk (240 dk kapanış %${e.out[240].close}); ${FEATURE_COLS.length} gösterge sütunu`);
+ok(`Pompa +%${e.feat.pumpPct} (${e.feat.pumpMin} dk) → tepe 106.3, ${e.dropMin}. dk'da −%1.5; tepe anı RSI 3/5/15dk ${e.feat.rsi3}/${e.feat.rsi5}/${e.feat.rsi15}, EMA21 3dk +%${e.feat.sep3}, eksik şart "${e.feat.fails || '—'}"; sonrası 5/15/30/60 dk (60 dk kapanış %${e.out[60].close}; kayıt 60. dk'da, 240 boş); ${FEATURE_COLS.length} gösterge sütunu`);
 
 // ── 2) Kart tepeden 3 dk önce → kartlı ──
 const peakT = e.t;
@@ -313,7 +319,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   assert(rr.length && rr.every(x => Number.isFinite(x.feat.rsi3c) && Number.isFinite(x.feat.rsi5c) && Number.isFinite(x.feat.sep3c) && Number.isFinite(x.feat.sep5c)), 'rsi3c/5c, sep3c/5c sayı');
   assert(rr.some(x => x.feat.rsi3c !== x.feat.rsi3 || x.feat.rsi5c !== x.feat.rsi5), 'rsi*c kısmi mumlu rsi3/rsi5\'ten farklı olabilir');
   assert(rr.some(x => x.feat.sep3c !== x.feat.sep3), 'sep3c canlı sep3\'ten farklı olabilir');
-  assert(rr.every(x => x.feat.cfgPeakWindowMin === 15 && x.feat.cfgSampleGapMin === 7 && x.feat.cfgVer === require('../package.json').version && x.feat.dataVer === '2026.12.01-1'), 'cfg* ledger ayarları + sürüm');
+  assert(rr.every(x => x.feat.cfgPeakWindowMin === 15 && x.feat.cfgSampleGapMin === 7 && x.feat.cfgVer === require('../package.json').version && x.feat.dataVer === '2026.12.02-1'), 'cfg* ledger ayarları + sürüm');
   // sep3c: kapanmış mumla elle hesap (yeni seri; kısmi mum sep3c'yi değiştirmez)
   {
     const ta = require(`${REPO}/src/ta`); const { sepClosed } = require(`${REPO}/src/eventLog`);
@@ -370,10 +376,10 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
     let nth = 0;
     const evMix = run(pathV, { opts: { onCandidate: (sr, e) => { Object.assign(e.feat, sc, nth++ === 0 ? { volx_3m: 1 } : {}); } } }).ev.slice().sort((a, b) => a.t - b.t);
     assert.strictEqual(evMix[0].feat.v3S, 3); assert.strictEqual(evMix.slice(0, 5).reduce((a, x) => a + x.feat.v3B, 0), 1, 'S<4 ilk aday v3B tüketmez; pompada yine tek v3B');
-    // 1m boşluğu: aynı pompada iki aday (ikisi de S≥4, pompa≥5), 240 dk kapanışları tek mumda tetiklenir → v3B finish sırasına değil t'ye bağlı (erken adayda 1, geç adayda 0)
+    // 1m boşluğu: aynı pompada iki aday (ikisi de S≥4, pompa≥5), 60 dk kapanışları (takip 60 dk, 02.12.2026) tek mumda tetiklenir → v3B finish sırasına değil t'ye bağlı (erken adayda 1, geç adayda 0)
     {
       const T0 = t0 + 3000 * MIN, rel = x => (x.t - T0) / MIN;
-      const gap = Array.from({ length: 11 }, (_, i) => 330 + i);          // 94+240=334 ve 99+240=339 boşluğa düşer; ilk gelen mumda ikisi birden biter
+      const gap = Array.from({ length: 11 }, (_, i) => 150 + i);          // 94+60=154 ve 99+60=159 boşluğa düşer; ilk gelen mumda ikisi birden biter
       const evG = run(pathV, { skip: gap, opts: { onCandidate: (sr, e) => { Object.assign(e.feat, sc); } } }).ev;
       const early = evG.find(x => rel(x) === 94), late = evG.find(x => rel(x) === 99);
       assert(early && late && early.feat.pumpPct >= 5 && late.feat.pumpPct >= 5, 'iki aday var ve ikisi de pompa≥5');
@@ -440,7 +446,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   for (const k of [...GC, ...G3C]) assert(pk.feat[k] != null, 'tepe feat dolu: ' + k);
   assert.strictEqual(pk.feat.gradeVer, 3); assert.deepStrictEqual([pk.feat.cfgGradeRsiShort, pk.feat.cfgGradeEmaMin, pk.feat.cfgGradeEmaMax, pk.feat.cfgGradeVwapSigma], [90, 6, 10, 1.5]); assert.strictEqual(pk.feat.cfgGradeMacd5m, 1); assert.strictEqual(pk.feat.cfgGradeStoch5m, 1);
   assert.strictEqual(pk.feat.cfgVer, require('../package.json').version, 'cfgVer package.json sürümü');
-  assert.strictEqual(pk.feat.dataVer, '2026.12.01-1', 'dataVer elle artırılan sürüm');
+  assert.strictEqual(pk.feat.dataVer, '2026.12.02-1', 'dataVer elle artırılan sürüm');
   assert(pk.feat.gradeOld <= pk.feat.gradeV2 || pk.feat.gradeV2 === 0, 'gradeOld ≤ gradeV2 (macd/stoch yalnız artırır)');
   { const f = pk.feat, raw = Math.min(4, 1 + f.g_h1 + f.g_rsiShort + f.g_emaBand + f.g_vwap), cap = Math.min(f.g_runaway ? 2 : 4, f.lvName ? 4 : 3);
     assert.strictEqual(f.grade, f.grade === 0 ? 0 : Math.min(raw, cap), 'grade = v3 formülü (kayıttan yeniden kurulur: 1 + h1 + rsiShort + emaBand + vwap, kaçak 2, dirençsiz 3)'); }
@@ -501,7 +507,7 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
     assert.strictEqual(tp[tp.length - 8], 'atr2C15', 'atr2C15, v3 kolonlarından önce'); assert.strictEqual(tp[tp.length - 9], 'dataVer'); }
   assert(GC.every(k => tv[tc.indexOf(k)] !== ''), 'tepe satırı: 16 kolon dolu');
   assert.strictEqual(tv[tc.indexOf('cfgVer')], require('../package.json').version);
-  assert.strictEqual(tv[tc.indexOf('dataVer')], '2026.12.01-1');
+  assert.strictEqual(tv[tc.indexOf('dataVer')], '2026.12.02-1');
   assert(!hn.includes('dataVer'), 'kartlar.csv: dataVer yok');
   // MD: eski derece satırı + yeni kurulum grupları
   const md = cols[true].w.md;

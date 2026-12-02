@@ -132,6 +132,12 @@ assert(svg.includes('3/15 dk kayıtlı') && svg.includes('uydurulmaz'), 'partial
 assert(svg.includes('düşüş'), 'drop marker');
 assert(!/<script|on[a-z]+=/i.test(svg), 'svg has no script / handlers (CSP)');
 assert(P.pathSvg({ entry: 0, bars: [] }).includes('Yol verisi yok'));
+// 02.12.2026: yol 60 dk — yeni kayıtta 3/60 (eski 15 dk kayıt 3/15 kalır), tam yol 60/60, eksik notu yok
+{ const T1 = Date.UTC(2026, 11, 3), bar = { h: 100.5, l: 99, c: 99.5 };
+  assert(P.pathSvg({ t: T1, entry: 100, bars: [bar, bar, bar] }).includes('3/60 dk kayıtlı'), 'yeni kısmi yol 3/60');
+  const full = P.pathSvg({ t: T1, entry: 100, bars: Array.from({ length: 60 }, () => bar) });
+  assert(full.includes('60/60 dk kayıtlı') && !full.includes('uydurulmaz') && (full.match(/<circle/g) || []).length === 60 && full.includes('>60</text>'), 'tam 60 dk yol');
+  assert(P.pathSvg({ t: T0, entry: 100, bars: Array.from({ length: 15 }, () => bar) }).includes('15/15 dk kayıtlı'), 'eski tam 15 dk yol eksik sayılmaz'); }
 
 // ── Kapsam şeridi ──
 const cov = { oldestCard: T0, oldestEvent: T0 - 3600_000, oldestTouch: null, lastWeeklySlot: Date.UTC(2026, 10, 24, 0, 1), nextWeeklySlot: Date.UTC(2026, 11, 1, 0, 1) };
@@ -191,6 +197,8 @@ const ot = P.renderOpenTrack({ id: 'a', symbol: 'ABCUSDT', t: T0, price: 2, chg:
 const ots = strip(ot);
 assert(ots.includes('5 dk ✓') && ots.includes('15 dk ✓') && ots.includes('30 dk · 8 dk kaldı') && ots.includes('−%1.20') && ots.includes('−%1.80 / +%0.40'), 'open track: ' + ots);
 assert(ots.includes('22 dk önce'));
+assert(!ots.includes('240'), 'takip 60 dk: 240 penceresi gösterilmez');
+assert(!strip(P.renderCard(card, now)).includes('240'), 'kartta 240 dk sütunu yok');
 neutral(ot, 'open track');
 // Seri, ⚡ sayacı, takip / susturma
 const si = strip(P.renderSeriesItem({ symbol: 'ABCUSDT', seq: 2, cards24h: 3, lastT: T0, lastPrice: 1.5, maxGrade: 3 }));

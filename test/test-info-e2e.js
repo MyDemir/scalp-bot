@@ -382,7 +382,10 @@ const results = []; const ok = s => results.push('✅ ' + s);
     tg.command(CHAT, USER, '/kacan 1');
     await waitFor(() => tg.sent.slice(b5).some(m => m.text.includes('📉 <b>Düşüş defteri</b>')), 3000, '/kacan');
     const km = tg.sent.slice(b5).find(m => m.text.includes('📉 <b>Düşüş defteri</b>'));
-    assert(km.text.includes(`${eRows.length} düşüş`), '/kacan: ' + km.text);
+    // 02.12.2026: takip 60 dk'da bittiği için devam/yatay adaylar da test süresinde kaydedilir; /kacan başlığı yalnız düşenleri sayar
+    const nDrop = eRows.filter(r => (r.outcome ?? 'düştü') === 'düştü').length;
+    assert(km.text.includes(`${nDrop} düşüş`) && km.text.includes(`Tepe adayı ${eRows.length}`), '/kacan: ' + km.text);
+    assert(eRows.every(r => r.low240 == null && r.low60 != null), 'events: 60 dolu, 240 boş (takip 60 dk)');
     if (eRows.length) assert(eRows.every(r => r.price > 0 && JSON.parse(r.data).rsi5 != null && r.low15 != null), 'events satırları');
     const bm = tg.sent.length;
     tg.command(CHAT, USER, '/disaaktar 1');                         // üye → reddedilir

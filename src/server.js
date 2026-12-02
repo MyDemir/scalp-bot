@@ -500,7 +500,7 @@ app.get('/api/events', (req, res) => {
   }
 });
 
-// Tepe sonrası 15 dk 1m yolu: bars = ham fiyat (kayıt girişe göre %; entry * (1 + %/100))
+// Tepe sonrası 1m yolu (60 dk; 02.12.2026 öncesi 15 dk): bars = ham fiyat (kayıt girişe göre %; entry * (1 + %/100))
 app.get('/api/paths/:id', (req, res) => {
   const store = (infoBot._internal || {}).getStore?.();
   const id = String(req.params.id || '');

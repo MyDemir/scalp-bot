@@ -24,7 +24,15 @@ for (const [id, t] of [['C1', old], ['C2', recent]]) {
 }
 // K17: filtre dışı kart (kapsamda, 60 dk sonra aşağı)
 st.add({ id: 'C3', kind: 'card', symbol: 'CUSDT', t: old + MIN, seq: 1, price: 1, data: { grade: 2, hits: 2, snapOk: 0, snapFails: 'ayrışma|seviye', filterBypass: 1, bypassBy: 'sfp', rsi: { '3m': 91, '5m': 92, '15m': 88 }, } });
-for (let k = 0; k < 61; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });   // 60 dk kapanış −%1
+// 02.12.2026: kart takibi 60 dk'da biter — 59. mumdan sonra hâlâ takipte (done 0), 60. mumla done=1, partial=0, 240 boş; takip listesinden çıkar
+for (let k = 0; k < 59; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });
+assert(st.openTracks().some(o => o.id === 'C3'), '59 dk: takip sürüyor');
+assert.deepStrictEqual(st.openTracks().find(o => o.id === 'C3').done, [5, 15, 30], 'dolan pencereler 5/15/30');
+for (let k = 59; k < 61; k++) st.onCandle('CUSDT', { t: old + MIN + k * MIN, o: 1, h: 1.005, l: 0.98, c: 0.99 });   // 60 dk kapanış −%1
+{ const { rowToStat } = require('../src/cardStore'); const c3 = st.since(0).map(rowToStat).find(r => r.symbol === 'CUSDT');
+  assert(c3.done === true && c3.partial === false && c3.fwd[60] && c3.fwd[240] === undefined, 'takip 60 dk: done, eksik değil, 240 yok: ' + JSON.stringify({ d: c3.done, p: c3.partial, f: Object.keys(c3.fwd) }));
+  assert(!st.openTracks().some(o => o.id === 'C3'), '60 dk sonra takip listesinden çıktı');
+  st.sweep(old + 10 * H); assert.strictEqual(st.since(0).map(rowToStat).find(r => r.symbol === 'CUSDT').partial, false, 'sweep tamamlanan kartı eksik saymaz'); }
 const feat = { rsi3: 90, rsi5: 91, rsi15: 85, rsi_1m: 93, rsi_3m: 90, rsi_5m: 91, rsi_15m: 85, rsi_1h: 80, rsi_4h: 70, pumpPct: 8, pumpMin: 70, pkLv: 'Günlük VWAP +2σ', pkLvDist: -0.12, vwD_sig: 2.1, vwW_sig: 1.3, vw90_pct: 2.4, trPct: -3.1, trMin: 18, trLv: '15dk EMA21', trEma: '15dk EMA21', fails: 'seviye', rsiOk: true, hits: 2 };
 st.addEvent({ id: 'E1', symbol: 'BUSDT', t: old, price: 2, dropT: old + 5 * MIN, dropMin: 5, card: false, cardGrade: null, feat, out: { 60: { low: -3.1, high: 0.2, close: -2 }, 240: { low: -5, high: 0.2, close: -4 } } });
 st.addEvent({ id: 'E2', symbol: 'BUSDT', t: recent, price: 2, dropT: recent + 5 * MIN, dropMin: 5, card: true, cardGrade: 2, feat, out: {} });
