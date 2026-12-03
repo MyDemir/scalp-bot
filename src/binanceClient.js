@@ -93,6 +93,16 @@ function fetch24hTickers() {
   return call(40, 'ticker/24hr', () => restClient.get24hrChangeStatistics());
 }
 
+/** Tüm sembollerin en iyi alış/satış fiyatı (/fapi/v1/ticker/bookTicker, sembolsüz, weight 5) — arbitraj tablosu (src/arb.js) */
+function fetchBookTickers() {
+  return call(5, 'ticker/bookTicker', () => restClient.getSymbolOrderBookTicker());
+}
+
+/** Funding aralığı ayarlanmış semboller (/fapi/v1/fundingInfo, weight 0; listede olmayan sembol 8 saat) — src/arb.js saatte bir */
+function fetchFundingInfo() {
+  return call(0, 'fundingInfo', () => restClient.getFundingRates());
+}
+
 /**
  * Tüm sembollerin funding oranı + bir sonraki funding zamanı (premiumIndex, tek istek, weight 10)
  * @returns {Map<string, {rate:number, next:number|null}>}
@@ -312,6 +322,8 @@ module.exports = {
   fetchKlines,
   fetchExchangeInfo,
   fetch24hTickers,
+  fetchBookTickers,
+  fetchFundingInfo,
   fetchPremium,
   fetchOIChange1h,
   fundingRateHistory,

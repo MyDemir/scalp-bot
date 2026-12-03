@@ -28,6 +28,7 @@ const chart = require('./chart');
 const { createSettings } = require('./infoSettings');
 const { installInfoTelegram, createHeavyLock } = require('./infoTelegram');
 const { createSpotFlow } = require('./spotFlow');
+const { createArb } = require('./arb');
 const { createBigTrades } = require('./bigTrades');
 
 const SEED_ORDER = ['1d', '4h', '1h', '15m', '5m', '3m', '1m'];
@@ -59,6 +60,7 @@ const dips     = createDipLedger({ ...cfg.dips, enrich: (sym, o) => enricher.enr
 const stouches = createSupportTouches({ dipNear: (sym, t, w) => dips.hasDipNear(sym, t, w) });
 let store = null;
 let flow = null;              // spot/futures akış takibi (src/spotFlow.js) — main'de kurulur
+let arb = null;               // borsalar arası fiyat farkı tablosu (src/arb.js, yalnız panel) — main'de kurulur
 let bigTrades = null;         // spot büyük alım/satım sayacı (src/bigTrades.js) — akış evreniyle çalışır
 let weekly = null;
 let telegramUi = null;        // installInfoTelegram dönüşü — panel salt okunur raporlar için komut tablosunu kullanır
@@ -830,6 +832,7 @@ async function main() {
 
   await pollPremium();
   setInterval(pollPremium, PREMIUM_EVERY_MS);
+  if (cfg.arb?.enabled) { arb = createArb({ config: cfg.arb, binance, getPremium: () => premium }); arb.start(); }   // evren hazır; funding premium'dan
   setInterval(heartbeat, cfg.heartbeatMs);
   // Haftalık istatistik dosyası (Pazartesi 03:01 TSİ) → gruba, sonra veritabanından sil
   if (store?.enabled()) {
@@ -887,4 +890,4 @@ async function main() {
   console.log('\n✅ Bilgi botu çalışıyor.\n');
 }
 
-module.exports = { main, _internal: { series, settings, tracker, touches, drops, dips, stouches, enricher, liqStream, marketState, processCandle, onKline, seedSymbol, refreshUniverse, backfillGap, seedMany, checkCoverage, seedMetrics, health, runReport, PANEL_REPORTS, runRecoveryCycle, scanStaleRecovery, queueRecovery, isFreshSymbol, recoveryBlocked, recoveryQueue, recoveryAttempts, recoveryNotBefore, gapMetrics, statusText, stats, busy, pending, details, getStore: () => store, getFlow: () => flow, getBigTrades: () => bigTrades, getWeekly: () => weekly, getPremium: () => premium } };
+module.exports = { main, _internal: { series, settings, tracker, touches, drops, dips, stouches, enricher, liqStream, marketState, processCandle, onKline, seedSymbol, refreshUniverse, backfillGap, seedMany, checkCoverage, seedMetrics, health, runReport, PANEL_REPORTS, runRecoveryCycle, scanStaleRecovery, queueRecovery, isFreshSymbol, recoveryBlocked, recoveryQueue, recoveryAttempts, recoveryNotBefore, gapMetrics, statusText, stats, busy, pending, details, getStore: () => store, getFlow: () => flow, getBigTrades: () => bigTrades, getWeekly: () => weekly, getPremium: () => premium, getArb: () => arb } };
