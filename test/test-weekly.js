@@ -82,7 +82,8 @@ const dcsv = Z['tepeler.csv'];
 assert(dcsv.startsWith('\uFEFF') && dcsv.split('\n')[0].includes('rsi_4h') && dcsv.split('\n')[0].includes('pkLv') && dcsv.trim().split('\n').length === 2);
 assert(Z['temaslar.csv'].split('\n')[0].trim().split(',').slice(-2).join() === 'pb0,belowMin', 'temaslar.csv başlığı: pb0,belowMin sonda');
 {
-  const L = Z['kartlar.csv'].trim().split('\n'), H = L[0].replace('\uFEFF', '').split(',');
+  const L = Z['kartlar.csv'].trim().split('\n'), Hf = L[0].replace('\uFEFF', '').split(',');
+  assert.strictEqual(Hf[Hf.length - 1], 'seriesLevel', '03.12.2026: kartlar.csv EN SON kolon seriesLevel'); const H = Hf.slice(0, -1);
   const { GRADE_COLS, BYPASS_COLS } = require('../src/exportData');
   // 01.12.2026: derece v3 8 kolonu en sonda; önceki tüm kolonlar aynı sırada önlerinde
   const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];

@@ -478,8 +478,10 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
     const w = await W.buildWeekly(st2, { now, s: cfg.info, E: cfg.events }); const Z = unzip(w.files[0].buf); w.cleanup();
     cols[firstNew] = { h: hdr(Z), Z, w }; st2.close();
   }
-  const hnAll = cols[true].h, ho = cols[false].h;
-  assert.deepStrictEqual(hnAll, ho, 'ilk satır yeni ya da eski olsa da aynı başlık');
+  const hnFull = cols[true].h, ho = cols[false].h;
+  assert.deepStrictEqual(hnFull, ho, 'ilk satır yeni ya da eski olsa da aynı başlık');
+  assert.strictEqual(hnFull[hnFull.length - 1], 'seriesLevel', '03.12.2026: kartlar.csv EN SON kolon seriesLevel');
+  const hnAll = hnFull.slice(0, -1);   // önceki kolonların sırası değişmedi
   // derece v3 8 kolonu (01.12.2026) en sonda; ⭐ kurulum kolonları (25.11.2026) hemen önlerinde; derece 16 kolonu onların önünde
   assert.deepStrictEqual(hnAll.slice(-G3C.length), G3C, 'kartlar.csv: derece v3 8 kolonu en sonda');
   const SC = ['setup', 'setupS', 'setupPump', 'v3S', ...G3C];
@@ -519,8 +521,8 @@ ok('İki ayrı tepe → iki "düştü" (bekleme yok); ikinci tepenin coin geçmi
   assert(md.includes('Derece alanları') && md.includes('doğruluk sütunları'), 'MD sütun açıklaması');
   // /disaaktar aynı sıra
   const ex = await buildExports(createCardStoreFrom(dir + '/ctrue.db'), 30, now); const ez = unzip(ex.files[0].buf); ex.cleanup();
-  assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(-GC.length - SC.length, -SC.length), GC, '/disaaktar kartlar.csv derece kolonları sonda (kurulum 3 kolonundan önce)');
-  assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(-SC.length), SC, '/disaaktar kurulum kolonları en sonda');
+  assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(0, -1).slice(-GC.length - SC.length, -SC.length), GC, '/disaaktar kartlar.csv derece kolonları sonda (kurulum 3 kolonundan önce)');
+  assert.deepStrictEqual(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').slice(0, -1).slice(-SC.length), SC, '/disaaktar kurulum kolonları en sonda');
   assert(ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').indexOf('time') < ez['kartlar.csv'].replace('\uFEFF', '').split('\n')[0].split(',').indexOf('partial'), '/disaaktar eski sıra: time, partial');
   function createCardStoreFrom(f) { return createCardStore({ file: f, logger: { log() {}, error: x => { throw new Error(x); } } }); }
   // /teyit: iki yeni aday satırı, en kötü uzunluk

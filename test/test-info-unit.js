@@ -620,7 +620,41 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   const st = createSettings({ file: f }); st.load(); const v = st.get();
   assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
   assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
-  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 29, 'menüde 29 ayar'); fs.unlinkSync(f);
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 30, 'menüde 30 ayar'); fs.unlinkSync(f);
   ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 30 ayar'); }
+
+// ── Seri direnç istisnası (03.12.2026): seride derece ≤ en yüksek olsa da yeni dirence dayanma ──
+{ const { gen, agg } = require('./gen'); const D = 1440, start = Date.UTC(2026, 0, 1), days = 42;
+  const m1 = gen({ seed: 21, days, start, p0: 100, pumps: [{ at: 41 * 1440 - 300, len: 340, rate: 0.0011, vol: 3, dumpLen: 0 }] });
+  const T0 = start + (days * D - 60) * MIN; const S = new Series('SLUSDT');
+  for (const [tf, m] of Object.entries({ '1d': 1440, '4h': 240, '1h': 60, '15m': 15, '5m': 5, '3m': 3 })) S.seed(tf, agg(m1, m * MIN, T0));
+  S.seed('1m', m1.filter(c => c.t < T0).slice(-240));
+  const base = { ...cfg.info, levelRequired: false, sepRequired: false, confRequired: false, macdRequired: false, rsiMin: 40, minTFs: 1, dipBelowPct: 3 };
+  const snap = eng.evaluate(S, base, {});
+  assert(snap.ok && snap.level?.zone === 'dip', 'senaryo: şartlar tamam ve dirençte');
+  // serideki önceki kart: derece 4 (en yüksek), FARKLI seviye, fiyat snap.price / (1 + up)
+  const card = (up, sameLevel, over = {}) => {
+    const s = { ...base, ...over }; const tr = eng.createTracker();
+    tr.commit('SLUSDT', { ...snap, grade: 4, price: snap.price / (1 + up / 100), level: sameLevel ? snap.level : { ...snap.level, name: 'Eski seviye', value: snap.level.value * 0.9 } }, s);
+    assert(tr.active('SLUSDT') && tr.maxGrade('SLUSDT') === 4 && snap.grade <= 4);
+    return eng.step(S, new Set(['3m']), s, tr, {});
+  };
+  const a = card(2.5, false);
+  assert(a, '(a) +%2.5, yeni seviye: kart çıkmalı');
+  assert.strictEqual(a.seriesLevel, 1); assert(a.tags.includes('#SERIDIRENC'));
+  assert(a.news.some(n => n.startsWith(`⭐ Seride yeni dirence dayandı: ${snap.level.name} · son karttan +%2.`)), a.news.join(' | '));
+  assert.strictEqual(a.bypassBy, ''); assert.strictEqual(a.filterBypass, 0);
+  assert.strictEqual(card(1.5, false), null, '(b) +%1.5: kart yok');
+  assert.strictEqual(card(2.5, true), null, '(c) aynı seviye: kart yok');
+  assert.strictEqual(card(2.5, false, { seriesLevelUpPct: 0 }), null, '(d) ayar 0: kart yok');
+  // kayıt: CSV son kolon seriesLevel, data JSON'da alan; eski satırda boş
+  const { cardRow, createColsAcc } = require(`${REPO}/src/exportData`); const { compact } = require(`${REPO}/src/infoStats`);
+  assert.strictEqual(compact(a).seriesLevel, 1);
+  const acc = createColsAcc(); const row = cardRow({ ...compact(a), t: a.t, fwd: {} }); acc.add(row); acc.add(cardRow({ id: 'eski', t: 1, fwd: {} }));
+  const cc = acc.cardCols(); assert.strictEqual(cc[cc.length - 1], 'seriesLevel'); assert.strictEqual(cardRow({ id: 'eski', t: 1, fwd: {} }).seriesLevel, null);
+  // eski ayar dosyası: yeni anahtar açılışta varsayılan 2
+  const f = require('path').join(require('./_tmp'), 'sl-old.json'); fs.writeFileSync(f, JSON.stringify({ values: { rsiMin: 91 } }));
+  const st = createSettings({ file: f, defaults: { ...cfg.info } }); st.load(); assert.strictEqual(st.get().seriesLevelUpPct, 2);
+  ok('Seri direnç istisnası: +%2.5 yeni dirençte kart (#SERIDIRENC, seriesLevel 1, haber satırı); +%1.5, aynı seviye, ayar 0 → kart yok; CSV sonu seriesLevel; eski ayar dosyası → 2'); }
 
 console.log(R.join('\n'));
