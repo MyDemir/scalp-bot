@@ -236,7 +236,7 @@ input.inp[type="search"] { width: 220px; }
 .toast.ok { border-color: var(--ok); } .toast.bad { border-color: var(--bad); color: var(--bad); }
 
 /* ═══ Dar ekran (≤ 720 px) ve dokunmatik ekran ═══════════════════════════════
- * Sekmeler: tek satır, yatay kayan şerit (8 sayfa alt çubuğa sığmaz; şerit masaüstüyle aynı sırada ve hep üstte).
+ * Sekmeler: tek satır, yatay kayan şerit (9 sayfa alt çubuğa sığmaz; şerit masaüstüyle aynı sırada ve hep üstte).
  * Kenarlardaki solma şeridin kaydığını gösterir; etkin sekme app.js'te görünür alana kaydırılır.
  * Tablolar (.tbl.mstack): her satır bir kart, hücre etiketi data-l'den. Dokunma hedefleri en az 44 px.
  */
