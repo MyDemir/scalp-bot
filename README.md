@@ -691,7 +691,7 @@ fly secrets set \
 fly deploy
 ```
 
-**Makine boyu (03.12.2026):** `shared-cpu-2x`, 512 MB (`fly.toml` `[[vm]]`). Fly paylaşımlı CPU'da her vCPU'ya sürenin %6,25'ini verir, fazlası birikmiş krediden harcanır; bot tek CPU'da bu kotayı sürekli doldurduğu için heartbeat'te `steal` %90'a çıkıyor, 1m mumlar 2 dakikaya kadar gecikiyor ve `/haftalik` 15 dk zaman aşımına düşüyordu. 2 CPU'da kota iki katıdır. Fly'da 2 CPU'nun en küçük bellek boyu 512 MB'dır. Ana sürecin heap sınırı `NODE_OPTIONS = '--max-old-space-size=224'` (ana süreç + 128 MB'lık rapor alt süreci 512 MB'a sığsın diye); heartbeat'in sonunda `bellek: <rss> MB (heap <kullanılan>/<sınır> MB)` yazar. Var olan makineyi boyutlandırmak için: `fly scale vm shared-cpu-2x --memory 512 --app scalp-bot-vip`.
+**Makine boyu (03.12.2026):** `shared-cpu-2x`, 512 MB (`fly.toml` `[[vm]]`). Fly paylaşımlı CPU'da her vCPU'ya sürenin %6,25'ini verir, fazlası birikmiş krediden harcanır; bot tek CPU'da bu kotayı sürekli doldurduğu için heartbeat'te `steal` %90'a çıkıyor, 1m mumlar 2 dakikaya kadar gecikiyor ve `/haftalik` 15 dk zaman aşımına düşüyordu. 2 CPU'da kota iki katıdır. Fly'da 2 CPU'nun en küçük bellek boyu 512 MB'dır. Ana sürecin heap sınırı `NODE_OPTIONS = '--max-old-space-size=320'` (224 denendi: 530 coinlik evrende canlı heap ~195 MB'a çıkıp ana süreç çöktü). Haftalık rapor alt süreci (128 MB heap) çekirdek OOM'unda önce öldürülür (`oom_score_adj` 1000), bot çalışmaya devam eder; heartbeat'in sonunda `bellek: <rss> MB (heap <kullanılan>/<sınır> MB)` yazar. Var olan makineyi boyutlandırmak için: `fly scale vm shared-cpu-2x --memory 512 --app scalp-bot-vip`.
 
 Deploy tamamlandığında Telegram botunuz gruba ve adminlere doğrudan canlı panel bağlantısını butonlu mesaj olarak gönderecektir!
 
