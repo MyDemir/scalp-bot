@@ -355,7 +355,8 @@ const A = run();
   assert.deepStrictEqual([by({ sym: 'NUSDT', t: 2 }).setup, by({ sym: 'NUSDT', t: 2 }).setupS, by({ sym: 'NUSDT', t: 2 }).setupPump], [1, 4, 6.31]);
   assert.strictEqual(by({ sym: 'NUSDT', t: 3 }).setup, 0); assert.strictEqual(by({ sym: 'NUSDT', t: 3 }).v3S, 3); assert.strictEqual(by({ sym: 'OUSDT', t: 1 }).v3S, null, 'eski satır v3S boş'); assert.strictEqual(by({ sym: 'OUSDT', t: 1 }).setup, null, 'eski satır boş');
   const { cardRow, cardColsOf, SETUP_COLS, V3_COLS, colsOf } = require(`${REPO}/src/exportData`);
-  const cr = rows.map(r => cardRow(r)); const cols = cardColsOf(cr);
+  const cr = rows.map(r => cardRow(r)); const colsFull = cardColsOf(cr);
+  assert.strictEqual(colsFull[colsFull.length - 1], 'seriesLevel', '03.12.2026: EN SON kolon seriesLevel'); const cols = colsFull.slice(0, -1);
   // 01.12.2026: derece v3 8 kolonu en sona eklendi; kurulum + v3S kolonları ve derece 16 kolonu sırası aynı (önlerinde)
   const G3C = ['g_rsiShort', 'g_emaBand', 'g_vwap', 'gradeV2', 'cfgGradeRsiShort', 'cfgGradeEmaMin', 'cfgGradeEmaMax', 'cfgGradeVwapSigma'];
   assert.deepStrictEqual(cols.slice(-8), G3C, 'derece v3 kolonları en sonda');

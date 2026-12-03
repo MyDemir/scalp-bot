@@ -682,6 +682,21 @@ function dayKey(t) {
 
 const AFTER_SETUP_MS = 60 * 60_000;
 
+/**
+ * Seri direnç istisnası (03.12.2026 kullanıcı kararı): seride derece ≤ en yüksek olsa da fiyat serideki son kartın seviyesinden
+ * FARKLI yeni bir dirence dayandıysa (zone 'dip') ve son kart fiyatından ≥ seriesLevelUpPct % yukarıdaysa kart çıkar. 0 = kapalı.
+ * Saf, yan etkisiz; step() ve coinDiag aynı fonksiyonu kullanır. Dönüş: { on, dip, fresh, pct, minPct, ok }
+ */
+function seriesLevelCheck(tracker, sym, snap, s) {
+  const minPct = Number(s.seriesLevelUpPct) || 0;
+  const last = tracker.last ? tracker.last(sym) : null;
+  const dip = snap.level?.zone === 'dip';
+  const fresh = Boolean(snap.level) && lvKey(snap.level) !== (last?.levelKey ?? null);
+  const pct = last && last.price > 0 && Number.isFinite(snap.price) ? (snap.price / last.price - 1) * 100 : null;
+  const upOk = pct != null && pct >= minPct - 1e-9;
+  return { on: minPct > 0, dip, fresh, pct, minPct, ok: Boolean(minPct > 0 && last && snap.ok && dip && fresh && upOk) };
+}
+
 function createTracker() {
   const mem = new Map();
 
@@ -759,6 +774,9 @@ function createTracker() {
     /** Serideki en yüksek derece (seri 15m RSI < resetRsi ile biter) */
     maxGrade: sym => mem.get(sym)?.maxGrade ?? 0,
 
+    /** Serideki son kartın özeti (salt okunur; seri yoksa null) */
+    last: sym => mem.get(sym)?.last ?? null,
+
     commit(sym, snap, s) {
       const m = get(sym);
       m.seq++;
@@ -774,6 +792,7 @@ function createTracker() {
         discKey: snap.discovery ? lvKey(snap.discovery.broken) : null,
         level: snap.level,
         zone: snap.level ? snap.level.zone : null,
+        price: snap.price,   // seri direnç istisnası: son kartın fiyatı
         // Kesişim yoksa öncekini koru (aynı kesişim tekrar "yeni" yazılmasın)
         macdKeys: Object.fromEntries(['3m', '5m', '15m'].map(tf => [tf, snap.macd?.[tf]?.crossKey ?? (m.last?.macdKeys?.[tf] ?? null)])),
         stochKey: snap.stoch?.crossKey ?? (m.last?.stochKey ?? null),
@@ -892,7 +911,14 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
   if (!news.length) return null;
   // Seri içinde 3m/5m/15m kapanışından gelen yeni kart yalnız derece serideki en yükseği geçince; sahte kırılım, hacimli mum
   // ve ⚡ hareket her zaman kart olur. Atlanan değişiklikler (RSI, MACD, negatif tepe…) sonraki karta birikir.
-  if (!sfp && !burst && !move && tracker.maxGrade(sym) > 0 && !(snap.grade > tracker.maxGrade(sym))) return null;
+  let seriesLevel = 0;
+  if (!sfp && !burst && !move && tracker.maxGrade(sym) > 0 && !(snap.grade > tracker.maxGrade(sym))) {
+    // İstisna (03.12.2026): seride yeni dirence dayanma; derece/eşik değişmez, yalnız bu seri kuralını aşar
+    const sl = seriesLevelCheck(tracker, sym, snap, s);
+    if (!sl.ok) return null;
+    seriesLevel = 1;
+    news.push(`⭐ Seride yeni dirence dayandı: ${snap.level.name} · son karttan ${ps(sl.pct)}`);
+  }
   // Kurulum kartından sonraki RSI kartı: işaret (yalnız bilgi; derece/ses/seri kuralı değişmez)
   const afterSetup = tracker.afterSetup(sym, snap.t, snap.price);
   if (afterSetup) {
@@ -911,6 +937,7 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
     burst ? '#HACIM' : null,
     move ? '#HAREKET' : null,
     inSeries ? '#SERI' : null,
+    seriesLevel ? '#SERIDIRENC' : null,
     sfp ? '#SAHTEKIRILIM' : null,
     snap.discovery ? '#FIYATKESFI' : null,
     Math.max(snap.neg?.['1m']?.count ?? 0, snap.neg?.['3m']?.count ?? 0) >= 2 ? '#NEGTEPE' : null,
@@ -920,7 +947,7 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
 
   return {
     id: `${sym}-${snap.t}`, symbol: sym, seq, t: snap.t, price: snap.price,
-    snap, news, trig, tags, followed, inSeries,
+    snap, news, trig, tags, followed, inSeries, seriesLevel,
     moveStats: tracker.moveStats(sym, snap.t),
     grade: snap.grade,
     v3: v3Of(series, s, ctx, snap),
@@ -1015,4 +1042,4 @@ function movePct(prevClose, prevT, c) {
   return base > 0 ? (c.c - base) / base * 100 : null;
 }
 
-module.exports = { v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };
+module.exports = { seriesLevelCheck, v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };

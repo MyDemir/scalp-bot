@@ -64,6 +64,7 @@ module.exports = {
 
     seriesBursts:  true,
     seriesMinRsi15m: 85,     // seri içi için o an 15m RSI ≥ 85
+    seriesLevelUpPct: 2,     // 03.12.2026 kullanıcı kararı: seri içi yeni dirence dayanma istisnası (son karttan ≥ %2 yukarıda, farklı seviye; 0 = kapalı)
 
     // EMA21 yüzde ayrışma (güven skoru kademeli)
     sepPct2:       3,       // EMA21 ayrışma eşiği (3m ve 5m, %) — derece şartı; 24.11.2026'da 2 → 3

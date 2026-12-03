@@ -55,6 +55,21 @@ let okRes;
   ok(`Seri aktif ve derece ${snap0.grade} ≤ serideki en yüksek ${mg}: seri kuralı engel; son kart satırı`);
 }
 
+// (ii-b) seri direnç istisnası: yeni seviye + son karttan ≥ %2 → seri kuralı engel sayılmaz, istisna satırı
+{
+  const s = { ...sOk, dipBelowPct: 3 };
+  const snap0 = eng.evaluate(pumped.S, s, {}, true);
+  assert(snap0.ok && snap0.level?.zone === 'dip');
+  const mk = (up, over = {}) => { const tr = eng.createTracker();
+    tr.commit('PUMPUSDT', { ...snap0, grade: 4, price: snap0.price / (1 + up / 100), level: { ...snap0.level, name: 'Eski', value: snap0.level.value * 0.9 } }, s);
+    return run(pumped, { ...s, ...over }, { tracker: tr }).html; };
+  const yes = mk(2.5), no = mk(1.5);
+  assert(/seri direnç istisnası: dirençte ✅ · yeni seviye ✅ · son karttan \+2\.50% ≥ %2/.test(yes), yes);
+  assert(/✅ Seri kuralı/.test(yes) && !/seri sürüyor, derece/.test(yes), 'istisna sağlanınca engel değil');
+  assert(/seri direnç istisnası: dirençte ✅ · yeni seviye ✅ · son karttan \+1\.50% ≥ %2/.test(no) && /❌ Seri kuralı/.test(no), no);
+  ok('Seri direnç istisnası /coin satırında: sağlanınca seri kuralı ✅, sağlanmazsa ❌');
+}
+
 // (iii) susturulmuş
 {
   const until = pumped.now + 30 * MIN;

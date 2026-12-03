@@ -8,7 +8,7 @@
 
 const ta = require('./ta');
 const { esc, hhmm, dayTime, px } = require('./infoCard');
-const { gradeConds, gradeOf, rsiGrade, circles, movePct, RSI_TFS } = require('./infoEngine');
+const { gradeConds, gradeOf, rsiGrade, circles, movePct, seriesLevelCheck, RSI_TFS } = require('./infoEngine');
 
 const MIN = 60_000;
 const MAX_LEN = 3900;
@@ -102,8 +102,15 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   }
 
   if (active && maxGrade > 0) {
-    const pass = snap.grade > maxGrade;
+    const gradePass = snap.grade > maxGrade;
+    const sl = seriesLevelCheck(tracker, sym, snap, s);
+    const pass = gradePass || sl.ok;
     B.push(`${mark(pass)} Seri kuralı: seri içinde yeni kart yalnız derece serideki en yüksek (${maxGrade}) geçilirse (hacimli mum/SFP/⚡ hariç) · şimdiki derece ${snap.grade}`);
+    if (!gradePass) {
+      B.push(sl.on
+        ? `${mark(sl.ok)} seri direnç istisnası: dirençte ${mark(sl.dip)} · yeni seviye ${mark(sl.fresh)} · son karttan ${sl.pct == null ? '—' : (sl.pct >= 0 ? '+' : '') + f2(sl.pct) + '%'} ≥ %${sl.minPct}`
+        : 'ℹ️ seri direnç istisnası: kapalı (seriesLevelUpPct 0)');
+    }
     if (!pass && snap.ok) blockers.push(`seri sürüyor, derece ${snap.grade} ≤ serideki en yüksek (${maxGrade})`);
   } else {
     B.push(`✅ Seri kuralı: seri ${active ? 'aktif ama en yüksek derece 0' : 'yok'} (ilk kart)`);
