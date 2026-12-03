@@ -644,6 +644,29 @@ app.get('/api/market', (req, res) => {
   }
 });
 
+// Arbitraj (src/arb.js, bellekte anlık tablo; istek başına dış çağrı yok): ?market=perp|spot&all=0|1 (all=1 filtresiz, en fazla 300 satır)
+app.get('/api/arb', (req, res) => {
+  try {
+    const market = req.query.market === 'spot' ? 'spot' : 'perp';
+    const arb = (infoBot._internal || {}).getArb?.();
+    if (!arb) return res.json({ ok: true, enabled: false, market, updatedAt: null, exchanges: {}, rows: [] });
+    res.json({ ok: true, enabled: true, ...arb.snapshot(market, { all: req.query.all === '1' }) });
+  } catch (err) {
+    console.error(`[PANEL] /api/arb hatası: ${err?.message || err}`);
+    res.status(500).json({ ok: false, error: 'Arbitraj tablosu okunamadı.' });
+  }
+});
+app.get('/api/arb/map', (req, res) => {
+  try {
+    const arb = (infoBot._internal || {}).getArb?.();
+    if (!arb) return res.json({ ok: true, enabled: false, updatedAt: null, perExchange: {}, coins: { perp: 0, spot: 0 }, suspicious: [] });
+    res.json({ ok: true, enabled: true, ...arb.mapSummary() });
+  } catch (err) {
+    console.error(`[PANEL] /api/arb/map hatası: ${err?.message || err}`);
+    res.status(500).json({ ok: false, error: 'Eşleme özeti okunamadı.' });
+  }
+});
+
 // Coin ayrıntısı: izleniyor mu, takip/susturma, seri, ⚡ bugün, likidasyon, son kartlar, 7 günlük tepe adayı ve temaslar, 24 s büyük işlem
 app.get('/api/coin/:symbol', (req, res) => {
   const sym = panelSymbol(req.params.symbol);

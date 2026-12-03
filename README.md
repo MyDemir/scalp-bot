@@ -515,6 +515,8 @@ src/
 ├── eventLog.js       # Tepe defteri: pompa tepe adayı → düştü/devam/yatay, kartlı/kartsız, /tepe, /tepe teyit (canlı + backtest ortak)
 ├── peakFeatures.js   # Tepe adayı ek özellikleri: CVD, mum yapısı, Bollinger, hız, piyasa, zaman, coin geçmişi
 ├── marketData.js     # Binance ek verisi: açık pozisyon, long/short, emir defteri, spot, baz, likidasyon akışı
+├── arb.js            # Borsalar arası fiyat farkı (Binance/Bybit/OKX/Gate): eşleme + hesap, bellekte; panel Arbitraj (/api/arb)
+├── arbExchanges.js   # arb.js'in borsa uçları ve alan adı toleranslı ayrıştırıcıları (tek yer)
 ├── spotFlow.js       # Spot/futures alım-satım akışı (1s/4s/günlük/haftalık/aylık) → flow.db, Toplanıyor/Dağıtım etiketi, /akis
 ├── bigTrades.js      # Spot büyük alım/satım sayacı (aggTrade akışı, coin başına eşik) → flow.db
 ├── exportData.js     # CSV dışa aktarma (/disaaktar ve komut satırı)
@@ -571,6 +573,7 @@ Tarayıcınızdan `http://localhost:3000` adresine gidin. Sekmeler:
 * **Şimdi (varsayılan):** KPI şeridi (izlenen parite, bugünkü kart, veri akışı sağlığı, Telegram kuyruğu, hata/uyarı, bellek) ve son 50 kart. Her kartta Telegram'daki derece daireleri (🔴, derece 0 → ⚪), RSI 3dk/5dk/15dk/1s/4s, seviye (`Seviye: … (%x kala)`, ⭐ Dirençte / Yaklaşıyor), EMA21 ayrışma 3dk/5dk, 5dk ATR, funding / OI / BTC, derece v2 şart bayrakları (✓ sağlandı · sağlanmadı, kaçak pompa tavanı, eski formül; `gradeVer` ≥ 3 kayıtlarda v2 bayraklarının hepsi ve ardından yeni 3 bayrak: `RSI 3/5/15dk ≥90` · `EMA21 %6–10` · `VWAP ≥1.5σ`, eşikler kayıttaki `cfgGrade*` değerinden; kaçak pompa etiketi `gradeVer` ≥ 4'te tavansız ("Kaçak pompa"), eski kayıtlarda "Kaçak pompa: derece tavanı"; sürüm etiketi `derece v3 · v2 formül N`), 🔔 sesli / 🔕 sessiz ve kart sonrası 5/15/30/60 dk **fiyat değişimi** (takip 60 dk'da biter; 02.12.2026 öncesi kayıtlarda 240 de vardı, gösterilmez) (kart fiyatına göre kapanış %; kazanç/kayıp değildir). Takip yarım kaldıysa kayıt **eksik** işaretlenir, eksik pencere uydurulmaz. Kayıtta filtre dışı alanı varsa (`filterBypass`) **filtre dışı** rozeti çıkar. **Kart türü** süzgeci: ⚡ 1 dk hareket içeren, hacimli mum içeren, sahte kırılım, fiyat keşfi, seri içi, ⭐ dirençte, filtre dışı ve eski ⚡ uyarı kayıtları (`kind=move`). Kartın altındaki **📋 Detay** Telegram'daki ayrıntı metnini açar (bellekte son 3000 kart; yeniden başlatmada silinir). Coin adına dokununca coin sayfası açılır.
 * **Takip:** sonrası hâlâ izlenen kartlar (kart zamanı, kart fiyatı, şimdiye kadarki fiyat değişimi, en düşük / en yüksek, dolan pencereler ✓ ve sıradaki pencereye kalan dakika), süren kart serileri (kart no, 24 saatteki kart sayısı, serideki en yüksek derece), bugünkü ⚡ 1 dk hareket sayıları (▲ / ▼), ⭐ takip listesi ve 🔕 susturulanlar (bitiş saatiyle). Takip ve susturma Telegram'dan yönetilir.
 * **Piyasa:** piyasa geneli (15m RSI ≥ 80 coin oranı, 60 dk'da ≥ %3 yükselen coin sayısı, BTC 5/15 dk değişimi, BTC 15m RSI; botun dakikalık hesabı), 🐋 spot büyük işlemler (son 1 / 4 / 24 saat, coin başına alım ve satım adedi / $, net, toplam) ve son 60 dakikanın likidasyonları (short tasfiyesi = zorla alım, long tasfiyesi = zorla satış; 15 / 60 dk, USDT). Funding listesi: botun bellekteki son oranlarından en yüksek ve en düşük 10 pariteyi (% ve sonraki funding zamanı) gösterir; ek istek yapmaz.
+* **Arbitraj (03.12.2026):** Binance, Bybit, OKX ve Gate arasında aynı coinin anlık fiyat farkı — **yalnız bilgi**; Telegram mesajı, otomatik işlem ve veritabanı kaydı yok (tablo bellekte, `src/arb.js`). Önce her borsanın perp ve spot USDT enstrüman listesi saatte bir çekilip adlar eşlenir (önek çarpanı: `1000PEPE` = PEPE × 1000, fiyat çarpana bölünür; yalnız **en az 2 borsada** bulunan coinler), sonra fiyatlar perp 15 sn, spot 30 sn'de bir tek çağrıda çekilir. **Perp | Spot** ayrı (spot↔perp karışık yok); **Süzgeçli | Tümü** (tümü en çok 300 satır). Kolonlar: Coin, **Ucuz borsa** (ask), **Pahalı borsa** (bid), **Fark %** = (bid − ask) / ask × 100 (brüt; sıralama buna göre), **Tahmini net %** (komisyon tahmini, transfer/slippage hariç: spot fark − (ucuz + pahalı taker), perp açılış + kapanış fark − 2 × (ucuz + pahalı); net negatifse satır soluk), iki bacağın küçük 24s hacmi, perp'te **funding** iki bacak (8 saate normalize; OKX toplu funding vermediği için "—") ve **Funding farkı (8s)** = pahalı − ucuz ile yıllık değeri (8s × 3 × 365), **Süre** (fark eşiğin üstünde kaldığı süre; bot yeniden başlarsa sıfırlanır) ve veri yaşı. Süzgeç: fark ≥ `arb.minSpreadPct` (%0.3, brüt) ve iki bacakta 24s hacim ≥ `arb.minVolUsd` (1M $). Veri yaşı `arb.staleSec`'i (60 sn) geçen bacak hesaba girmez; hata veren borsa "bayat" görünür, diğerleri sürer. Üstte eşleme özeti (borsa başına eşleşen / liste) ve açılır **şüpheli eşleşmeler**: normalize orta fiyatı coinin borsalar arası medyanından `arb.maxDeviationPct`'ten (%10) fazla sapan bacak (aynı ad farklı token, ör. `1000SATS` türü adlar) hesaba girmez. 15 sn'de bir yenilenir. Uçlar: `GET /api/arb?market=perp|spot&all=0|1`, `GET /api/arb/map`.
 * **Coin sayfası** (başlıktaki **Coin ara** kutusu ya da herhangi bir coin adı; adres `#coin/ETHUSDT`): `/coin` anlık durumu ve grafiği, özet (izleniyor mu, takip, susturma, seri, ⚡ bugün, likidasyon, izlenen kart, 🐋 24 s), son kartlar, son 7 günün tepe adayları ve seviye temasları, 24 saatlik büyük işlem saatleri ve alım-satım akışı.
 * **Tepe defteri:** son 100 pompa tepesi adayı (kartlı ve kartsız): sonuç (Düştü / Devam etti / Yatay), düşüşe kadar dakika, kart derecesi, tepe anındaki derece, pompa %, RSI, tepe sonrası 15 dk dip ve 60 dk kapanış. Satıra dokununca göstergeler, derece bayrakları ve tepeden sonraki 60 dk 1m yolunun grafiği açılır (02.12.2026 öncesi kayıtlarda 15 dk). Sonrası sütunları 5/15/30/60 dk (240 takip edilmiyor, gösterilmez). `v3` önekli alanlar **gölge** etiketiyle gösterilir (karta ve dereceye girmez).
 * **Seviyeler:** son 50 seviye teması (dirence alttan temas + 60 dk). Sonuç 60. dk kapanışına göredir: seviyenin üstündeyse **Kırıp üstte kaldı**, altındaysa **Altında kaldı (ret)**.
@@ -586,19 +589,48 @@ boş listede bu açıklama yazar. Akış kayıtları haftalık silmeye girmez.
 önce botla özel sohbet açıp `/start` gönderin. Üye kartları, tepe defterini, seviyeleri, akışı, raporları ve sistem
 sağlığını görür; **loglar, harici botlar, ayar aynası ve webhook yalnız yöneticiye** açıktır (`/api/logs*`,
 `/api/external-bots`, `/api/settings` üyeye 403 döner; panel bu bölümleri üyeye göstermez ve uçlarını çağırmaz).
-Üstteki rozet rolü yazar (Üye / Yönetici). Takip, Piyasa, Coin ve 📋 Detay uçları (`/api/tracking`,
-`/api/market?hours=1|4|24`, `/api/coin/:symbol`, `/api/cards/:id/detail`, `/api/feeds`; `/api/cards?symbol=&kind=card|move|all`)
+Üstteki rozet rolü yazar (Üye / Yönetici). Takip, Piyasa, Arbitraj, Coin ve 📋 Detay uçları (`/api/tracking`,
+`/api/market?hours=1|4|24`, `/api/arb?market=perp|spot&all=0|1`, `/api/arb/map`, `/api/coin/:symbol`, `/api/cards/:id/detail`, `/api/feeds`; `/api/cards?symbol=&kind=card|move|all`)
 üyeye de açıktır, yalnız GET'tir ve LIMIT'lidir (en çok 100 satır).
 
-**Telefonda:** sekmeler tek satırlık, yana kayan ve sayfa kayarken üstte kalan bir şerittir (8 sayfa alt çubuğa
+**Telefonda:** sekmeler tek satırlık, yana kayan ve sayfa kayarken üstte kalan bir şerittir (9 sayfa alt çubuğa
 sığmaz). Tablolar dar ekranda satır kartlarına dönüşür (her değerin etiketi yanında), düğme ve kutular en az 44 px'tir.
 
 **Salt okunur:** panelden hiçbir ayar ya da durum değişmez; ayarlar yalnız Telegram'dan (`/ayarlar`). Oturumlu
 kullanıcının `/api/*` yazma istekleri 405 döner; panelin yaptığı tek POST çıkıştır.
 
 **Yenileme:** sekme arka plandayken panel hiç istek atmaz, öne gelince hemen yeniler. Yalnız açık sayfanın verisi
-çekilir: durum/KPI 15 sn; kartlar, temaslar, tepe defteri, akış, piyasa ve coin sayfası 60 sn; takip ve ek akış sayaçları 30 sn; loglar 10 sn (yalnız log bölümü açıkken);
+çekilir: durum/KPI 15 sn; arbitraj tablosu 15 sn (eşleme özeti 60 sn); kartlar, temaslar, tepe defteri, akış, piyasa ve coin sayfası 60 sn; takip ve ek akış sayaçları 30 sn; loglar 10 sn (yalnız log bölümü açıkken);
 log günleri 5 dk.
+
+**Arbitraj ayarları** (`src/config.js` → `arb`; Telegram menüsü yok, değişiklik koddan; `ARB_ENABLED=0` ile tamamen kapanır):
+
+| Anahtar | Varsayılan | Anlamı |
+|---|---|---|
+| `enabled` | `true` (`ARB_ENABLED`) | tablo açık mı |
+| `exchanges` | `['binance','bybit','okx','gate']` | izlenen borsalar |
+| `perpEveryMs` / `spotEveryMs` | 15000 / 30000 | fiyat çekme aralığı |
+| `minSpreadPct` | 0.3 | süzgeçli görünüm: brüt fark % ≥ |
+| `minVolUsd` | 1000000 | süzgeçli görünüm: iki bacakta 24s hacim ≥ $ |
+| `maxDeviationPct` | 10 | medyandan bu kadar % sapan bacak şüpheli eşleşme |
+| `staleSec` | 60 | bundan eski fiyat hesaba girmez |
+| `aliases` | `{}` | elle takma ad: `{ 'bybit:SHIB1000': { coin: 'SHIB', mult: 1000 }, 'XYZ': 'ABC' }` |
+| `exclude` | `[]` | dışlama: `['ABC']` ya da tek borsada `['gate:ABC']` |
+| `takerFeePct` | Binance spot 0.1 / perp 0.05 · Bybit 0.1 / 0.055 · OKX 0.1 / 0.05 · Gate 0.2 / 0.05 | tahmini net için taker komisyonu % (VIP0 tahmini, **doğrulanmadı**; borsanın güncel ücretine göre ayarlayın) |
+
+Dış istekler (anahtarsız, herkese açık GET; her biri 8 sn zaman aşımı): dakikada ~24 istek. Binance futures weight
+≈ 28/dk (bookTicker 5 × 4, 24s hacim 40 / 5 dk, fundingInfo 0 saatte bir; botun 1800/dk bütçesinin içinde; REST kuyruğu
+15 sn'den doluysa Binance perp fiyatı o tur atlanır), Binance spot weight ≈ 24/dk. Binance funding botun zaten çektiği
+premiumIndex'ten okunur (ek istek yok); `fundingInfo`'da olmayan sembolün aralığı 8 saat sayılır.
+
+**Geri çekilme:** Bir borsa+piyasa HTTP 403 ya da 429 döndürürse, ya da gövdede limit kodu gelirse (OKX `50011`,
+Bybit `retCode` 10006 / 10018) o borsa+piyasaya (enstrüman listesi dahil) istek atılmaz. `Retry-After` varsa o kadar
+saniye (en az 60, en çok 1800); yoksa 403 için 10 dk, 429 / limit kodu için 2 dk. Süre boyunca `/api/arb`
+`exchanges[ad].ok = false` ve `error` "geri çekildi: ... N dk sonra yeniden" yazar; diğer borsalar etkilenmez, süre bitince
+normal tur sürer (liste alınamamışsa eşleme 5 dk'lık yeniden deneme düzenine uyar). Tüm dış isteklere
+`user-agent: scalp-bot/1.0 (+market data reader)` eklenir. Sunucunun bölgesi bir borsada engelliyse (403) alternatif alan adı
+ortam değişkeniyle verilir: `ARB_BYBIT_BASE_URL` (ör. `https://api.bytick.com`), `ARB_OKX_BASE_URL`
+(ör. `https://openapi.okx.com`), `ARB_GATE_BASE_URL`. Varsayılanlar değişmez (`api.bybit.com`, `www.okx.com`, `api.gateio.ws`).
 
 ---
 

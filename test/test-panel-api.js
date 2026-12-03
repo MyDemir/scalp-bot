@@ -161,6 +161,32 @@ async function main() {
     assert.deepStrictEqual((await json('/api/market', mem.token)).funding, { top: [], bottom: [] }, 'empty premium');
     internal.getPremium = orig.getPremium;
 
+    // ── /api/arb, /api/arb/map (src/arb.js, bellekte; oturum zorunlu, üye okur, yalnız GET) ──
+    for (const p of ['/api/arb', '/api/arb/map']) {
+      assert.strictEqual((await req(p)).status, 401, 'needs session: ' + p);
+      for (const tok of [mem.token, adm.token]) assert.strictEqual((await req(p, { token: tok })).status, 200, 'reads ' + p);
+      for (const method of ['POST', 'PUT', 'DELETE']) assert.strictEqual((await req(p, { method, token: adm.token, body: {} })).status, 405, `${method} ${p} → 405`);
+    }
+    const origArb = internal.getArb;
+    internal.getArb = () => null;
+    assert.deepStrictEqual(await json('/api/arb?market=spot', mem.token), { ok: true, enabled: false, market: 'spot', updatedAt: null, exchanges: {}, rows: [] }, 'arb disabled → empty');
+    assert.strictEqual((await json('/api/arb/map', mem.token)).enabled, false);
+    const { createArb } = require('../src/arb');
+    const arbCalls = [];
+    const fakeArb = createArb({ config: { exchanges: ['bybit', 'gate'] }, fetchFn: async () => ({ ok: false, status: 503 }), logger: { log() {}, warn() {}, error() {} } });
+    const snap0 = fakeArb.snapshot;
+    fakeArb.snapshot = (m, o) => { arbCalls.push([m, o]); return snap0(m, o); };
+    internal.getArb = () => fakeArb;
+    const ar = await json('/api/arb?market=spot&all=1', mem.token);
+    assert.deepStrictEqual(Object.keys(ar).sort(), ['enabled', 'exchanges', 'market', 'ok', 'rows', 'updatedAt']);
+    assert.strictEqual(ar.market, 'spot'); assert.deepStrictEqual(Object.keys(ar.exchanges), ['bybit', 'gate']);
+    assert.strictEqual((await json('/api/arb?market=<x>&all=yes', mem.token)).market, 'perp', 'market whitelist');
+    assert.deepStrictEqual(arbCalls, [['spot', { all: true }], ['perp', { all: false }]], 'all only when all=1');
+    const am = await json('/api/arb/map', mem.token);
+    assert.deepStrictEqual(Object.keys(am).sort(), ['coins', 'enabled', 'ok', 'perExchange', 'suspicious', 'updatedAt']);
+    assert.deepStrictEqual(am.perExchange['gate:spot'], { listed: 0, matched: 0 });
+    internal.getArb = origArb;
+
     // ── /api/coin/:symbol ──
     const co = await json('/api/coin/abc', mem.token);
     assert.strictEqual(co.symbol, 'ABCUSDT');

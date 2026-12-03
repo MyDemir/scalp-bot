@@ -139,6 +139,29 @@ module.exports = {
     excludeBaseAssets: ['USDC', 'FDUSD', 'TUSD', 'USDP', 'BUSD', 'DAI', 'USDE', 'USD1', 'USDS', 'PYUSD', 'RLUSD'],
   },
 
+  // Borsalar arası fiyat farkı tablosu (src/arb.js) — salt bilgi: yalnız panel "Arbitraj" sayfası; Telegram, kayıt, işlem yok.
+  // Telegram menüsü yok; değişiklik buradan (ya da ARB_ENABLED=0 ile kapatma).
+  arb: {
+    enabled:         !['0', 'false', 'off'].includes(String(process.env.ARB_ENABLED ?? '').toLowerCase()),
+    exchanges:       ['binance', 'bybit', 'okx', 'gate'],
+    perpEveryMs:     15_000,     // perp fiyatları
+    spotEveryMs:     30_000,     // spot fiyatları
+    minSpreadPct:    0.3,        // filtreli görünüm: fark % ≥ (komisyon düşülmez)
+    minVolUsd:       1_000_000,  // filtreli görünüm: iki bacakta da 24s hacim ≥ $
+    maxDeviationPct: 10,         // normalize orta fiyatların medyanından bu kadar % sapan bacak "şüpheli eşleşme", hesaba girmez
+    staleSec:        60,         // bu kadar sn'den eski fiyat hesaba girmez
+    aliases:         {},         // elle takma ad: { 'bybit:SHIB1000': { coin: 'SHIB', mult: 1000 }, 'XYZ': 'ABC' }
+    exclude:         [],         // dışlanan coinler: ['ABC'] ya da tek borsada ['gate:ABC']
+    // Tahmini net fark için taker komisyonu (%, VIP0 tahmini) — DOĞRULANMADI, borsaların güncel ücretine göre ayarla.
+    // Spot: net = fark − (ucuz + pahalı); perp (açılış + kapanış): net = fark − 2 × (ucuz + pahalı). Transfer / slippage hariç.
+    takerFeePct: {
+      binance: { spot: 0.1, perp: 0.05 },
+      bybit:   { spot: 0.1, perp: 0.055 },
+      okx:     { spot: 0.1, perp: 0.05 },
+      gate:    { spot: 0.2, perp: 0.05 },
+    },
+  },
+
   ws: {
     streamsPerConnection: 800,
     staleMs:              60_000,

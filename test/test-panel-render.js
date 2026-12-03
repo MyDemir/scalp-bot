@@ -242,8 +242,43 @@ assert(strip(P.renderBigHours([{ t: T0, buyN: 2, buyUsd: 3e4, sellN: 0, sellUsd:
 const fd = strip(P.renderFeeds({ liq: { messages: 12, symbols: 3, reconnects: 0 }, bigTrades: null, flow: { universe: 2, requests: 5, errors: 1 }, enricher: { ok: 1, skipped: 0, errors: 0 }, openTracks: 4, details: 10 }));
 assert(fd.includes('12 mesaj') && fd.includes('Spot büyük işlem akışı kapalı') && fd.includes('2 parite') && fd.includes('10 / 3000'), 'feeds: ' + fd);
 // Sayfalar ve yeni uç anahtarları üyede de var (yönetici-özel değil)
-assert.deepStrictEqual(P.TABS, ['simdi', 'takip', 'piyasa', 'tepe', 'seviye', 'akis', 'rapor', 'sistem']);
+assert.deepStrictEqual(P.TABS, ['simdi', 'takip', 'piyasa', 'arbitraj', 'tepe', 'seviye', 'akis', 'rapor', 'sistem']);   // 03.12.2026: Arbitraj sekmesi
 assert(P.PAGES.includes('coin') && !P.TABS.includes('coin'));
 for (const k of ['tracking', 'market', 'coin', 'feeds']) assert(mbr.keys.includes(k), 'member polls ' + k);
+
+// ── Arbitraj (src/arb.js ARAYÜZ satırı): kaçış, perp/spot sütunları, funding "—", emir dili yok ──
+{
+  const row = { coin: 'PEPE<script>', buyEx: 'binance', buyAsk: 0.0000101, sellEx: 'okx', sellBid: 0.0000103, spreadPct: 1.9802, netPct: 1.7702, minVol: 5e7,
+    funding: { buy8h: -0.03, sell8h: null, diff8h: null, buyNext: T0, sellNext: null, buyApr: -32.85, sellApr: null, diffApr: null }, ageSec: 4.4, openSec: 725 };
+  const h = P.renderArbRow(row, 'perp');
+  assert(!h.includes('<script>') && h.includes('PEPE&lt;script&gt;'), 'coin escaped');
+  const t = strip(h);
+  for (const v of ['Binance', 'OKX', '0.0000101', '0.0000103', '+%1.98', '+%1.77', '50.00M', '−%0.0300', '4 sn', '12 dk']) assert(t.includes(v), `arb row shows ${v}: ${t}`);
+  assert(/−%0\.0300 \/ —/.test(t) && (h.match(/data-l="/g) || []).length === 10, 'okx funding "—", 10 perp cells');
+  assert(!h.startsWith('<tr class="arb-dim"'), 'positive net not dimmed');
+  assert(P.renderArbRow({ ...row, netPct: -0.1 }, 'perp').startsWith('<tr class="arb-dim"'), 'negative net dimmed');
+  const apr = strip(P.renderArbRow({ ...row, funding: { ...row.funding, sell8h: 0.01, diff8h: 0.04, diffApr: 43.8 } }, 'perp'));
+  assert(apr.includes('+%0.0400 · yıllık +%43.8'), 'APR shown: ' + apr);
+  assert.strictEqual(P.fmtOpen(45), '45 sn'); assert.strictEqual(P.fmtOpen(725), '12 dk'); assert.strictEqual(P.fmtOpen(3 * 3600), '3 sa'); assert.strictEqual(P.fmtOpen(null), '—');
+  assert(/Tahmini net %/.test(P.arbHead('spot')) && /transfer\/slippage hariç/.test(P.arbHead('perp')) && /Süre/.test(P.arbHead('perp')), 'net + duration headers');
+  const hs = P.renderArbRow({ ...row, funding: undefined }, 'spot');
+  assert.strictEqual((hs.match(/data-l="/g) || []).length, 8, 'spot: no funding cells');
+  assert(!/Funding/.test(P.arbHead('spot')) && /Funding farkı \(8s\)/.test(P.arbHead('perp')));
+  for (const k of ['Ucuz borsa', 'Pahalı borsa', 'Fark %']) assert(P.arbHead('perp').includes(k), 'header ' + k);
+  const all = strip(P.arbHead('perp') + h + hs);
+  assert(!ORDER_WORDS.test(all) && !PNL_WORDS.test(all), 'no order / pnl words: ' + all);
+  const ex = strip(P.arbExHtml({ binance: { ok: true, ageSec: 3, count: 412, error: null }, okx: { ok: false, ageSec: 90, count: 0, error: 'HTTP <503>' } }));
+  assert(ex.includes('Binance · 412 sembol · 3 sn') && ex.includes('OKX · bayat: HTTP &lt;503&gt;'), 'exchange status: ' + ex);
+  assert(!P.arbExHtml({ okx: { ok: false, error: '<b>x' } }).includes('<b>x'), 'error escaped');
+  const mp = strip(P.arbMapHtml({ updatedAt: T0, perExchange: { 'binance:perp': { listed: 520, matched: 480 }, 'binance:spot': { listed: 400, matched: 350 }, 'gate:perp': { listed: 600, matched: 470 } }, coins: { perp: 500, spot: 380 }, suspicious: [] }));
+  assert(mp.includes('480 / 520') && mp.includes('350 / 400') && mp.includes('perp 500') && mp.includes('spot 380'), 'map: ' + mp);
+  assert(strip(P.arbMapHtml({ enabled: false })).includes('kapalı'));
+  const su = strip(P.arbSuspiciousHtml([{ coin: 'SAME', ex: 'gate', market: 'perp', symbol: 'SAME_USDT', devPct: 99.9 }]));
+  assert(su.includes('SAME') && su.includes('Gate Perp') && su.includes('%99.9'), 'suspicious: ' + su);
+  assert(strip(P.arbSuspiciousHtml([])).includes('yok'));
+  assert.strictEqual(P.fmtFund(null), '—');
+  assert(mbr.keys.includes('arb') && mbr.keys.includes('arbMap'), 'member polls arb');
+  assert.strictEqual(P.INTERVALS.arb, 15000, 'arb refresh 15 s');
+}
 
 console.log('PASS: panel render (card fields, grade circles, fwd/eksik, touch labels, events, path svg, coverage, roles, takip/piyasa/coin/detay)');

@@ -236,7 +236,7 @@ input.inp[type="search"] { width: 220px; }
 .toast.ok { border-color: var(--ok); } .toast.bad { border-color: var(--bad); color: var(--bad); }
 
 /* ═══ Dar ekran (≤ 720 px) ve dokunmatik ekran ═══════════════════════════════
- * Sekmeler: tek satır, yatay kayan şerit (8 sayfa alt çubuğa sığmaz; şerit masaüstüyle aynı sırada ve hep üstte).
+ * Sekmeler: tek satır, yatay kayan şerit (9 sayfa alt çubuğa sığmaz; şerit masaüstüyle aynı sırada ve hep üstte).
  * Kenarlardaki solma şeridin kaydığını gösterir; etkin sekme app.js'te görünür alana kaydırılır.
  * Tablolar (.tbl.mstack): her satır bir kart, hücre etiketi data-l'den. Dokunma hedefleri en az 44 px.
  */
@@ -307,3 +307,15 @@ input.inp[type="search"] { width: 220px; }
   .tbl.mstack.grid2 > tbody > tr > td[data-l]::before { float: none; display: block; line-height: 1.5; max-width: none; }
   .tbl.small.mstack > tbody > tr { padding: 4px 10px; }
 }
+
+/* ═══ Arbitraj sayfası ═════════════════════════════════════════════════════ */
+.arb-ex { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.arb-pos { color: var(--accent); font-weight: 600; }
+.arb-sus { margin-top: 8px; }
+.arb-sus > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 6px 0; }
+.arb-sus[open] > summary { color: var(--text); }
+@media (max-width: 720px), (pointer: coarse) {
+  .arb-sus > summary { min-height: 44px; display: flex; align-items: center; }
+}
+.arb-neg { color: var(--faint); }
+.tbl tr.arb-dim > td { opacity: .55; }
