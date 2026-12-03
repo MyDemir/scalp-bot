@@ -140,9 +140,10 @@ module.exports = {
   },
 
   // Borsalar arası fiyat farkı tablosu (src/arb.js) — salt bilgi: yalnız panel "Arbitraj" sayfası; Telegram, kayıt, işlem yok.
-  // Telegram menüsü yok; değişiklik buradan (ya da ARB_ENABLED=0 ile kapatma).
+  // Telegram menüsü yok. VARSAYILAN KAPALI (03.12.2026, MyD: geliştirme aşamasında); açmak için ARB_ENABLED=1.
+  // Kapalıyken createArb hiç kurulmaz: dış istek ve zamanlayıcı yok.
   arb: {
-    enabled:         !['0', 'false', 'off'].includes(String(process.env.ARB_ENABLED ?? '').toLowerCase()),
+    enabled:         ['1', 'true', 'on'].includes(String(process.env.ARB_ENABLED ?? '').toLowerCase()),
     exchanges:       ['binance', 'bybit', 'okx', 'gate'],
     perpEveryMs:     15_000,     // perp fiyatları
     spotEveryMs:     30_000,     // spot fiyatları
