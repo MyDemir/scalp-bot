@@ -15,9 +15,10 @@ primary_region = 'fra'
   # 30.11.2026: 512 MB'ta bot ~220 MB rss ile çalışırken haftalık rapor / boşluk doldurma kernel OOM yaptı → makine 1024 MB.
   # Heap 320 MB'ta bırakıldı: ek bellek yerel tamponlar ve ani yükler için pay; bellek değişirse bunu da gözden geçir.
   # 03.12.2026: shared-cpu-1x CPU kotası (%6,25) bot yükünde doluyordu (steal %90+, mum gecikmesi 2 dk, /haftalik 900 sn
-  # zaman aşımı) → shared-cpu-2x 512 MB. Heap 320 → 224: V8 çöpü erken toplasın; ana süreç (~250 MB rss) + haftalık rapor
-  # alt süreci (REPORT_WORKER_HEAP_MB 128) 512 MB'a sığsın. Canlı heap kullanımı heartbeat'te "heap X/Y MB".
-  NODE_OPTIONS = '--max-old-space-size=224'
+  # zaman aşımı) → shared-cpu-2x 512 MB. Heap önce 224'e indirildi; aynı gün 530 coinlik evrende canlı heap 194 MB'a çıktı
+  # ve ana süreç heap OOM ile çöktü → 320'ye geri. Canlı heap kullanımı heartbeat'te "heap X/Y MB". Rapor alt süreci
+  # (REPORT_WORKER_HEAP_MB 128, oom_score_adj 1000) bellek yetmezse önce o ölür, bot yaşar; rapor 10 dk sonra yeniden denenir.
+  NODE_OPTIONS = '--max-old-space-size=320'
 
 [processes]
   app = 'node src/server.js'
