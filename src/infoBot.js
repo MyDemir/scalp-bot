@@ -24,6 +24,7 @@ const { runInWorker } = require('./reportRunner');
 const path = require('path');
 const fs = require('fs');
 const { monitorEventLoopDelay } = require('perf_hooks');
+const v8 = require('v8');
 const chart = require('./chart');
 const { createSettings } = require('./infoSettings');
 const { installInfoTelegram, createHeavyLock } = require('./infoTelegram');
@@ -746,7 +747,9 @@ let lastCloses = 0;
 function heartbeat() {
   const ws  = binance.takeWsStats();
   const tg  = telegram.takeStats();
-  const mem = Math.round(process.memoryUsage().rss / 1024 / 1024);
+  const mu = process.memoryUsage();
+  const mem = Math.round(mu.rss / 1024 / 1024);
+  const heapTxt = `heap ${Math.round(mu.heapUsed / 1048576)}/${Math.round(v8.getHeapStatistics().heap_size_limit / 1048576)} MB`;
   const mins = Math.round(cfg.heartbeatMs / 60000);
   const closes = stats.closes - lastCloses;
   lastCloses = stats.closes;
@@ -772,7 +775,7 @@ function heartbeat() {
     ` | ${loadText(load)}` +
     ` | takipte ${store?.openCount() ?? 0} kart, ${touches.openCount()} seviye teması, ${drops.openCount()} tepe adayı, ${dips.openCount()} dip adayı, ${stouches.openCount()} destek teması · ek veri ${delta('enrOk', enricher.stats.ok)} (atlanan ${delta('enrSkip', enricher.stats.skipped)}) · likidasyon mesajı ${delta('liq', liqStream.stats().messages)}${flow?.enabled() ? ` · akış ${delta('flowRows', flow.stats.rows)} satır/${delta('flowChg', flow.stats.changes)} değişim` : ''}${bigTrades ? ` · 🐋 ${delta('big', bigTrades.stats.big)} büyük işlem (${delta('bigMsg', bigTrades.stats.messages)} mesaj)` : ''}` +
     ` | telegram: ${tg.sent} gönderildi, ${tg.queued} kuyrukta${tg.failed ? `, ${tg.failed} BAŞARISIZ` : ''}` +
-    ` | bellek: ${mem} MB`,
+    ` | bellek: ${mem} MB (${heapTxt})`,
   );
   if (blockedWin) console.warn(`[KİLİT] Son ${mins}dk: kurtarma kilidinde ${blockedWin} 1m değerlendirme atlandı (bugün ${stats.blockedEvalsToday}, toplam ${stats.blockedEvals})`);
   if (ws && ws.open > 0 && closes === 0 && !seedingAll) {
