@@ -263,7 +263,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
       nBtn += bt.length;
       if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'], 'derece menüsü (gradeRunawayMax v4 ile çıktı)');
     }
-    assert.strictEqual(nBtn, 29, 'menüde 29 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 30, 'menüde 30 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');

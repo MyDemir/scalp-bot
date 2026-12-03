@@ -41,6 +41,8 @@ const GRADE_COLS = ['gradeOld', 'g_sep', 'g_h1', 'g_r15', 'g_atr', 'g_macd', 'g_
 const BYPASS_COLS = ['snapOk', 'snapFails', 'filterBypass', 'bypassBy'];
 /** ⭐ v3 B kurulum kartı alanları (kartlar.csv'nin en sonu, derece alanlarından sonra; eski satırlarda boş): setup 0/1, setupS = v3S, setupPump = pumpPct */
 const SETUP_COLS = ['setup', 'setupS', 'setupPump'];
+/** Seri direnç istisnası (03.12.2026; kartlar.csv'nin EN SONU, GRADE3_COLS'tan sonra; eski satırlarda boş): seriesLevel 0/1 */
+const SERIES_COLS = ['seriesLevel'];
 /** Kart anındaki v3 puanı (her kartta; kartlar.csv'nin en son kolonu, 25.11.2026; eski satırlarda boş). setupS yalnız kurulum kartı, v3S her kart */
 const V3_COLS = ['v3S'];
 /** Derece v3 kayıt alanları (gradeVer 3, 01.12.2026; kartlar.csv'nin EN SONU, V3_COLS'tan sonra — mevcut kolonların sırası değişmez; eski satırlarda boş) */
@@ -53,7 +55,7 @@ function cardRow(r, partialFirst = false) {
   if (r.fwd && Object.keys(r.fwd).length) rest.fwd = Object.fromEntries([...new Set([...WINDOWS, ...Object.keys(r.fwd || {}).map(Number)])].sort((a, b) => a - b)
     .map(w => [w, r.fwd?.[w] ?? { low: null, high: null, close: null }]));
   const g = {};
-  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
+  for (const k of [...BYPASS_COLS, ...GRADE_COLS, ...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS, ...SERIES_COLS]) { g[k] = rest[k] ?? null; delete rest[k]; }
   // eski sıra korunur: haftalıkta partial, time'dan önce; /disaaktar'da sonra
   if (!partialFirst) delete rest.partial;
   return { ...flatten({ ...rest, time: new Date(r.t).toISOString(), partial: r.partial ? 1 : 0 }), ...g };
@@ -65,7 +67,7 @@ function createColsAcc() {
     add(r) { for (const k of Object.keys(r)) set.add(k); },
     cols() { const s = new Set(set); for (const k of [...BYPASS_COLS, ...GRADE_COLS]) s.delete(k); return [...s, ...BYPASS_COLS, ...GRADE_COLS]; },
     /** kartlar.csv başlığı: cols() + kurulum kolonları + derece v3 kolonları en sonda */
-    cardCols() { const tail = [...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS]; return [...this.cols().filter(k => !tail.includes(k)), ...tail]; },
+    cardCols() { const tail = [...SETUP_COLS, ...V3_COLS, ...GRADE3_COLS, ...SERIES_COLS]; return [...this.cols().filter(k => !tail.includes(k)), ...tail]; },
   };
 }
 /** Kolon birleşimi (ilk görülene göre); derece kolonları birleşimden çıkarılıp başlığın en sonuna sabit sırayla eklenir */

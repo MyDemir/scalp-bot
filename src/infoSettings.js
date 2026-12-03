@@ -66,6 +66,7 @@ const DEFS = [
   { key: 'confRequired', short: 'Destek şartı', label: 'Destek şartı (1h/4h biri)', type: 'bool', menu: false },
   { key: 'macdRequired', short: 'MACD şartı', label: 'MACD 5m zayıflama şartı', type: 'bool', menu: false },
   { key: 'moveAlertPct', short: 'Hareket %', label: 'Hareket: 1 dk ≥ % (RSI kartına eklenir · 0 = kapalı)', type: 'num', min: 0, max: 20, step: 0.5 },
+  { key: 'seriesLevelUpPct', short: 'Seri direnç %', label: 'Seri içi yeni dirence dayanma: son karttan ≥ % yukarıda (0 = kapalı)', type: 'num', min: 0, max: 10, step: 0.5 },
   { key: 'cardSound', short: 'Kart sesli', label: 'Her kart bildirimli (sesli)', type: 'bool' },
   { key: 'chart', short: 'Grafik RSI', label: 'RSI kartlarında grafik (/coin dahil · herkes değiştirebilir)', type: 'bool' },
   { key: 'chartTf', short: 'Grafik TF', label: 'Grafik zaman dilimi', type: 'enum', options: ['5m', '15m', '1h', '4h'] },
