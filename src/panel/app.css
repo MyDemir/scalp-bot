@@ -317,3 +317,5 @@ input.inp[type="search"] { width: 220px; }
 @media (max-width: 720px), (pointer: coarse) {
   .arb-sus > summary { min-height: 44px; display: flex; align-items: center; }
 }
+.arb-neg { color: var(--faint); }
+.tbl tr.arb-dim > td { opacity: .55; }

@@ -7,7 +7,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 process.env.NODE_ENV = 'test';
-const { createArb, canonical, buildMap, computeRows, rollNext, DEFAULTS, MAX_ROWS } = require('../src/arb');
+const { createArb, canonical, buildMap, computeRows, rollNext, DEFAULTS, MAX_ROWS, MAX_OPEN_KEYS } = require('../src/arb');
 const { ADAPTERS } = require('../src/arbExchanges');
 const cfgAll = require('../src/config');
 
@@ -73,8 +73,15 @@ const tk = (bid, ask, vol = 5e6, extra = {}) => ({ bid, ask, last: (bid + ask) /
   assert.strictEqual(btc.buyEx, 'gate', 'cheapest ask = gate'); assert.strictEqual(btc.sellEx, 'bybit', 'highest bid = bybit (stale okx 200 ignored)');
   assert.strictEqual(btc.spreadPct, +((101 - 99.6) / 99.6 * 100).toFixed(4));
   // funding 8s normalize: gate −0.0002 / 8 s → −%0.02; bybit 0.0001 / 4 s → +%0.02; fark = pahalı − ucuz = +%0.04
-  assert.deepStrictEqual(btc.funding, { buy8h: -0.02, sell8h: 0.02, diff8h: 0.04, buyNext: T - 1000 + 8 * H, sellNext: T + H }, 'funding 8h + rolled next: ' + JSON.stringify(btc.funding));
+  // yıllık = 8s × 3 × 365: −0.02 → −%21.9; fark 0.04 → %43.8
+  assert.deepStrictEqual(btc.funding, { buy8h: -0.02, sell8h: 0.02, diff8h: 0.04, buyNext: T - 1000 + 8 * H, sellNext: T + H, buyApr: -21.9, sellApr: 21.9, diffApr: 43.8 }, 'funding 8h + rolled next: ' + JSON.stringify(btc.funding));
   assert.strictEqual(btc.minVol, 3e8);
+  // Tahmini net (perp, açılış + kapanış): fark − 2 × (gate 0.05 + bybit 0.055)
+  assert.strictEqual(btc.netPct, +(btc.spreadPct - 2 * (0.05 + 0.055)).toFixed(4), 'perp net: ' + btc.netPct);
+  assert.strictEqual(pepe.netPct, +(pepe.spreadPct - 2 * (0.05 + 0.055)).toFixed(4));
+  // komisyonu tanımsız borsa → net yok (uydurulmaz)
+  const noFee = computeRows(coins, prices, { market: 'perp', cfg: { ...cfg, takerFeePct: { binance: { perp: 0.05 } } }, now: T }).rows.find(x => x.coin === 'BTC');
+  assert.strictEqual(noFee.netPct, null);
   assert(!by('ONLY'), 'nothing invented');
   // SAME: gate sapması şüpheli (3 bacakta medyan normal bacaklarda), binance↔bybit kalır
   assert(r.suspicious.some(s => s.coin === 'SAME' && s.ex === 'gate' && s.market === 'perp' && s.symbol === 'SAME_USDT' && s.devPct > 10), 'suspicious gate leg: ' + JSON.stringify(r.suspicious));
@@ -90,6 +97,10 @@ const tk = (bid, ask, vol = 5e6, extra = {}) => ({ bid, ask, last: (bid + ask) /
   // spot: funding alanı yok
   r = computeRows(coins, prices, { market: 'spot', cfg, now: T });
   assert(!('funding' in r.rows[0]), 'spot rows have no funding');
+  // Tahmini net (spot): fark − (ucuz + pahalı); BTC spot: gate 0.2 + bybit 0.1
+  const sb = r.rows.find(x => x.coin === 'BTC');
+  assert.strictEqual(sb.buyEx, 'gate'); assert.strictEqual(sb.sellEx, 'bybit');
+  assert.strictEqual(sb.netPct, +(sb.spreadPct - (0.2 + 0.1)).toFixed(4), 'spot net: ' + sb.netPct);
   // tüm bacaklar bayatsa satır yok
   assert.strictEqual(computeRows(coins, prices, { market: 'perp', cfg, now: T + 120_000 }).rows.length, 0, 'stale legs dropped');
   // 0 / NaN bacak atılır
@@ -215,7 +226,9 @@ async function e2e() {
   assert.strictEqual(s.exchanges.okx.ok, false);
   assert.strictEqual(s.exchanges.bybit.ok, true); assert.strictEqual(s.exchanges.bybit.count, 2, 'only matched symbols kept'); assert.strictEqual(s.exchanges.bybit.ageSec, 0);
   const pepe = s.rows.find(r => r.coin === 'PEPE');
-  assert.deepStrictEqual(Object.keys(pepe).sort(), ['ageSec', 'buyAsk', 'buyEx', 'coin', 'funding', 'minVol', 'sellBid', 'sellEx', 'spreadPct']);
+  assert.deepStrictEqual(Object.keys(pepe).sort(), ['ageSec', 'buyAsk', 'buyEx', 'coin', 'funding', 'minVol', 'netPct', 'openSec', 'sellBid', 'sellEx', 'spreadPct']);
+  assert.strictEqual(pepe.openSec, 0, 'just opened');
+  assert.strictEqual(pepe.funding.diffApr, +(0.04 * 3 * 365).toFixed(2), 'APR in api');
   assert.strictEqual(pepe.buyEx, 'binance'); assert.strictEqual(pepe.sellEx, 'bybit');
   assert.strictEqual(pepe.minVol, 50_000_000);
   // Binance funding premium'dan (ek istek yok), fundingInfo'da olmayan 1000PEPE → 8 s; BTC fundingInfo 4 s
@@ -273,6 +286,47 @@ async function e2e() {
   assert(sus.some(x => x.coin === 'BTC' && x.ex === 'gate' && x.market === 'perp' && x.symbol === 'BTC_USDT' && x.devPct > 10), 'suspicious: ' + JSON.stringify(sus));
   assert(arb2.snapshot('perp', { all: true }).rows.every(r => r.buyEx !== 'gate' && r.sellEx !== 'gate'));
 
+  // Açık kalma süresi: eşik üstünde birikir, eşik altına düşünce sıfırlanır
+  {
+    const w3 = fakeWorld();
+    let bybitBtcBid = '101';
+    const ff = async (u, o) => {
+      if (u.includes('tickers?category=linear')) return { ok: true, json: async () => ({ retCode: 0, result: { list: [{ symbol: 'BTCUSDT', bid1Price: bybitBtcBid, ask1Price: String(Number(bybitBtcBid) + 0.1), turnover24h: '9e8' }] } }) };
+      return w3.fetchFn(u, o);
+    };
+    const a3 = createArb({ config: { ...cfgAll.arb, exchanges: ['bybit', 'gate'] }, fetchFn: ff, now: () => w3.now, logger: quiet });
+    const btcRow = () => a3.snapshot('perp', { all: true }).rows.find(r => r.coin === 'BTC');
+    await a3._tick('perp');
+    assert.strictEqual(btcRow().openSec, 0);
+    w3.now += 45_000; await a3._tick('perp');
+    assert.strictEqual(btcRow().openSec, 45, 'open duration accumulates');
+    w3.now += 15_000; await a3._tick('perp');
+    assert.strictEqual(btcRow().openSec, 60);
+    bybitBtcBid = '99.1';                                    // fark %0.05 < 0.3 → süre silinir
+    w3.now += 15_000; await a3._tick('perp');
+    assert.strictEqual(btcRow().openSec, null, 'below threshold → no duration');
+    assert.strictEqual(a3._openSince.size, 0, 'key removed');
+    bybitBtcBid = '101';
+    w3.now += 15_000; await a3._tick('perp');
+    assert.strictEqual(btcRow().openSec, 0, 'restarts from zero');
+    w3.now += 120_000;                                       // bacaklar bayat → satır yok, anahtar silinir
+    assert.strictEqual(btcRow(), undefined);
+    assert.strictEqual(a3._openSince.size, 0, 'stale → key removed');
+  }
+  // Anahtar sınırı 2000: aşılırsa en eski atılır
+  {
+    const n = 2100, lst = Array.from({ length: n }, (_, k) => ({ symbol: 'C' + k, base: 'C' + k }));
+    const big = createArb({ config: { exchanges: ['bybit', 'gate'] }, fetchFn: async (u) => {
+      if (u.includes('instruments-info?category=linear')) return { ok: true, json: async () => ({ retCode: 0, result: { list: lst.map(x => ({ symbol: x.symbol + 'USDT', baseCoin: x.base, quoteCoin: 'USDT', status: 'Trading' })) } }) };
+      if (u.includes('tickers?category=linear')) return { ok: true, json: async () => ({ retCode: 0, result: { list: lst.map(x => ({ symbol: x.symbol + 'USDT', bid1Price: '1.02', ask1Price: '1.021', turnover24h: '9e6' })) } }) };
+      if (u.includes('futures/usdt/contracts')) return { ok: true, json: async () => lst.map(x => ({ name: x.symbol + '_USDT' })) };
+      if (u.includes('futures/usdt/tickers')) return { ok: true, json: async () => lst.map(x => ({ contract: x.symbol + '_USDT', highest_bid: '0.999', lowest_ask: '1', volume_24h_quote: '9e6' })) };
+      return { ok: false, status: 404 };
+    }, now: () => T, logger: quiet });
+    await big._tick('perp');
+    assert.strictEqual(big._openSince.size, MAX_OPEN_KEYS, 'open keys capped at 2000');
+  }
+
   // start/stop: zamanlayıcılar açılıp kapanır, çökmez
   arb.start(); arb.stop();
 }
@@ -292,6 +346,8 @@ function defaultsCheck() {
   assert(cfgAll.arb && cfgAll.info, 'config has arb next to info');
   for (const k of Object.keys(DEFAULTS)) assert(k in cfgAll.arb, 'config.arb.' + k);
   assert.deepStrictEqual(cfgAll.arb.exchanges, ['binance', 'bybit', 'okx', 'gate']);
+  assert.deepStrictEqual(cfgAll.arb.takerFeePct, DEFAULTS.takerFeePct, 'fee defaults');
+  assert.strictEqual(MAX_OPEN_KEYS, 2000);
   const a = createArb({ config: { minSpreadPct: 'x' }, fetchFn: async () => ({ ok: false }), logger: quiet });
   assert.strictEqual(a.cfg.minSpreadPct, 0.3, 'invalid → default');
   assert.strictEqual(a.cfg.staleSec, 60); assert.strictEqual(a.cfg.minVolUsd, 1_000_000); assert.deepStrictEqual(a.cfg.aliases, {});

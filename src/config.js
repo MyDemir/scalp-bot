@@ -151,6 +151,14 @@ module.exports = {
     staleSec:        60,         // bu kadar sn'den eski fiyat hesaba girmez
     aliases:         {},         // elle takma ad: { 'bybit:SHIB1000': { coin: 'SHIB', mult: 1000 }, 'XYZ': 'ABC' }
     exclude:         [],         // dışlanan coinler: ['ABC'] ya da tek borsada ['gate:ABC']
+    // Tahmini net fark için taker komisyonu (%, VIP0 tahmini) — DOĞRULANMADI, borsaların güncel ücretine göre ayarla.
+    // Spot: net = fark − (ucuz + pahalı); perp (açılış + kapanış): net = fark − 2 × (ucuz + pahalı). Transfer / slippage hariç.
+    takerFeePct: {
+      binance: { spot: 0.1, perp: 0.05 },
+      bybit:   { spot: 0.1, perp: 0.055 },
+      okx:     { spot: 0.1, perp: 0.05 },
+      gate:    { spot: 0.2, perp: 0.05 },
+    },
   },
 
   ws: {

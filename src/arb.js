@@ -13,7 +13,9 @@
  *      Hesap snapshot() anında yapılır: normalize fiyat = fiyat / çarpan; normalize orta fiyatların
  *      medyanından arb.maxDeviationPct'ten fazla sapan bacak "şüpheli eşleşme" (aynı ad farklı token olabilir), hesaba girmez.
  *      Fark % = (bid_B − ask_A) / ask_A × 100, en büyük farkı veren yön; komisyon düşülmez. Perp ve spot AYRI.
- *      Funding 8 saate normalize: oran × 100 × 8 / aralık(saat).
+ *      Funding 8 saate normalize: oran × 100 × 8 / aralık(saat); yıllık = 8s × 3 × 365.
+ *      Tahmini net % = fark − komisyon (spot: ucuz + pahalı taker; perp açılış + kapanış: 2 × (ucuz + pahalı)); transfer / slippage hariç.
+ *      Açık kalma süresi (openSec): satır minSpreadPct'i geçtiği sürece ilk görülme zamanından beri (yalnız bellekte).
  * Borsa hatası diğerlerini durdurmaz (o borsa "bayat"); veri yaşı > arb.staleSec olan bacak hesaba girmez.
  */
 
@@ -30,6 +32,13 @@ const DEFAULTS = {
   staleSec: 60,
   aliases: {},
   exclude: [],
+  // Taker komisyonu % (VIP0 tahmini, doğrulanmadı; config.arb.takerFeePct ile ayarlanır)
+  takerFeePct: {
+    binance: { spot: 0.1, perp: 0.05 },
+    bybit: { spot: 0.1, perp: 0.055 },
+    okx: { spot: 0.1, perp: 0.05 },
+    gate: { spot: 0.2, perp: 0.05 },
+  },
 };
 const MARKETS = ['perp', 'spot'];
 const MAP_EVERY_MS = 60 * 60_000;           // enstrüman listeleri saatte bir
@@ -37,6 +46,7 @@ const MAP_RETRY_MS = 5 * 60_000;            // bir borsanın listesi hiç alına
 const TIMEOUT_MS = 8_000;                   // her borsa isteği
 const BACKLOG_SKIP_MS = 15_000;             // Binance REST kuyruğu bundan doluysa Binance perp fiyatı bu tur atlanır (kart/tohumlama öncelikli)
 const MAX_ROWS = 300;
+const MAX_OPEN_KEYS = 2000;                // açık kalma süresi Map'i en fazla bu kadar anahtar (aşılırsa en eski atılır)
 const MULT_RE = /^(1000000|100000|10000|1000|1M)(.+)$/;
 
 const r2 = (v, d) => (v == null || !Number.isFinite(v) ? null : +v.toFixed(d));
@@ -146,8 +156,11 @@ function computeRows(coins, prices, { market, cfg, now }) {
     const { a, b, sp } = best;
     const va = a.t.vol, vb = b.t.vol;
     const minVol = va > 0 && vb > 0 ? Math.min(va, vb) : null;
+    const fee = ex => { const v = Number(cfg.takerFeePct?.[ex]?.[market]); return Number.isFinite(v) && v >= 0 ? v : null; };
+    const fa = fee(a.ex), fb = fee(b.ex);
     const row = {
       coin, buyEx: a.ex, buyAsk: a.ask, sellEx: b.ex, sellBid: b.bid, spreadPct: r2(sp, 4),
+      netPct: fa != null && fb != null ? r2(sp - (market === 'perp' ? 2 : 1) * (fa + fb), 4) : null,
       minVol: minVol == null ? null : Math.round(minVol), ageSec: Math.round(Math.max(a.age, b.age)),
     };
     if (market === 'perp') {
@@ -157,9 +170,12 @@ function computeRows(coins, prices, { market, cfg, now }) {
       };
       const nx = l => rollNext(l.t.next || l.inst.next, l.t.ih || l.inst.ih, now);
       const buy8h = f8(a), sell8h = f8(b);
-      row.funding = { buy8h, sell8h, diff8h: buy8h != null && sell8h != null ? r2(sell8h - buy8h, 4) : null, buyNext: nx(a), sellNext: nx(b) };
+      const diff8h = buy8h != null && sell8h != null ? r2(sell8h - buy8h, 4) : null;
+      const apr = v => (v == null ? null : r2(v * 3 * 365, 2));
+      row.funding = { buy8h, sell8h, diff8h, buyNext: nx(a), sellNext: nx(b), buyApr: apr(buy8h), sellApr: apr(sell8h), diffApr: apr(diff8h) };
     }
-    row._ok = sp >= cfg.minSpreadPct && minVol != null && minVol >= cfg.minVolUsd;
+    row._spreadOk = sp >= cfg.minSpreadPct;            // açık kalma süresi yalnız brüt fark eşiğine bakar
+    row._ok = row._spreadOk && minVol != null && minVol >= cfg.minVolUsd;
     rows.push(row);
   }
   rows.sort((x, y) => y.spreadPct - x.spreadPct || (x.coin < y.coin ? -1 : 1));
@@ -188,6 +204,7 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
   const maps = { perp: null, spot: null };
   const suspicious = { perp: [], spot: [] };
   const inflight = new Set();
+  const openSince = new Map();                   // `${piyasa}|${coin}|${ucuz}|${pahalı}` → ilk görülme ms (yalnız bellekte)
   let mapAt = 0, updatedAt = null, timers = [], running = false;
   for (const mk of MARKETS) for (const ex of exchanges) { state[mk][ex] = {}; status[mk][ex] = { at: null, error: null }; }
 
@@ -242,6 +259,22 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
     logger.log?.(`[ARB] eşleme: ${c} coin (en az 2 borsa)`);
   }
 
+  /** Eşiği geçen satırlara openSec yazar; eşik altına düşen / bayatlayan (satırı kalmayan) anahtar silinir */
+  function trackOpen(mk, rows, t) {
+    const live = new Set();
+    for (const r of rows) {
+      if (!r._spreadOk) { r.openSec = null; continue; }
+      const k = `${mk}|${r.coin}|${r.buyEx}|${r.sellEx}`;
+      live.add(k);
+      if (!openSince.has(k)) {
+        openSince.set(k, t);
+        while (openSince.size > MAX_OPEN_KEYS) openSince.delete(openSince.keys().next().value);
+      }
+      r.openSec = openSince.has(k) ? Math.round((t - openSince.get(k)) / 1000) : 0;
+    }
+    for (const k of openSince.keys()) if (k.startsWith(mk + '|') && !live.has(k)) openSince.delete(k);
+  }
+
   async function pollPrices(mk) {
     const m = maps[mk];
     if (!m) return;
@@ -270,7 +303,9 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
       }
     }));
     updatedAt = now();
-    suspicious[mk] = computeRows(maps[mk].coins, prices[mk], { market: mk, cfg, now: now() }).suspicious;
+    const r = computeRows(maps[mk].coins, prices[mk], { market: mk, cfg, now: now() });
+    suspicious[mk] = r.suspicious;
+    trackOpen(mk, r.rows, now());
   }
 
   function mapDue() {
@@ -316,7 +351,8 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
     if (maps[mk]) {
       const r = computeRows(maps[mk].coins, prices[mk], { market: mk, cfg, now: t });
       suspicious[mk] = r.suspicious;
-      rows = (all ? r.rows : r.rows.filter(x => x._ok)).slice(0, MAX_ROWS).map(({ _ok, ...x }) => x);
+      trackOpen(mk, r.rows, t);
+      rows = (all ? r.rows : r.rows.filter(x => x._ok)).slice(0, MAX_ROWS).map(({ _ok, _spreadOk, ...x }) => x);
     }
     return { market: mk, updatedAt, exchanges: ex, rows };
   }
@@ -335,7 +371,7 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
     };
   }
 
-  return { start, stop, snapshot, mapSummary, stats, _tick: tick, _refreshMap: refreshMap, _pollPrices: pollPrices, cfg };
+  return { start, stop, snapshot, mapSummary, stats, _tick: tick, _refreshMap: refreshMap, _pollPrices: pollPrices, _openSince: openSince, cfg };
 }
 
-module.exports = { createArb, canonical, buildMap, computeRows, rollNext, DEFAULTS, MAX_ROWS };
+module.exports = { createArb, canonical, buildMap, computeRows, rollNext, DEFAULTS, MAX_ROWS, MAX_OPEN_KEYS };

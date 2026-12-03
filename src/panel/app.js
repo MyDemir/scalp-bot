@@ -688,27 +688,42 @@ function fmtFund(v) {
   const n = Number(v);
   return (n > 0 ? '+' : n < 0 ? '−' : '') + '%' + Math.abs(n).toFixed(4);
 }
+/** Açık kalma süresi: 45 sn · 12 dk · 3 sa 5 dk; yoksa "—" */
+function fmtOpen(sec) {
+  if (!isNum(sec)) return '—';
+  const s = Math.max(0, Math.round(Number(sec)));
+  if (s < 60) return s + ' sn';
+  if (s < 3600) return Math.floor(s / 60) + ' dk';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h + ' sa' + (m ? ' ' + m + ' dk' : '');
+}
+const ARB_NET_TIP = 'komisyon tahmini, transfer/slippage hariç (perp: açılış + kapanış, spot: tek yön)';
 function arbHead(market) {
   const perp = market !== 'spot';
-  return '<tr><th>Coin</th><th>Ucuz borsa (ask)</th><th>Pahalı borsa (bid)</th><th class="r">Fark %</th><th class="r">Min. 24s hacim $</th>' +
-    (perp ? '<th class="r">Funding (8s) ucuz / pahalı</th><th class="r">Funding farkı (8s)</th>' : '') + '<th class="r">Veri yaşı</th></tr>';
+  return '<tr><th>Coin</th><th>Ucuz borsa (ask)</th><th>Pahalı borsa (bid)</th><th class="r">Fark %</th>' +
+    `<th class="r" title="${escapeHtml(ARB_NET_TIP)}">Tahmini net %</th><th class="r">Min. 24s hacim $</th>` +
+    (perp ? '<th class="r">Funding (8s) ucuz / pahalı</th><th class="r">Funding farkı (8s) · yıllık</th>' : '') +
+    '<th class="r" title="fark eşiğin üstünde kaldığı süre (bot yeniden başlarsa sıfırlanır)">Süre</th><th class="r">Veri yaşı</th></tr>';
 }
-const arbCols = market => (market === 'spot' ? 6 : 8);
+const arbCols = market => (market === 'spot' ? 8 : 10);
 /** Tek satır (ARAYÜZ: {coin, buyEx, buyAsk, sellEx, sellBid, spreadPct, minVol, funding?, ageSec}) */
 function renderArbRow(r, market) {
   const f = r && r.funding;
   const sp = Number(r.spreadPct);
   const next = f ? `Sonraki funding: ${exName(r.buyEx)} ${fmtTime(f.buyNext)} · ${exName(r.sellEx)} ${fmtTime(f.sellNext)} (TSİ)` : '';
-  return '<tr>' +
+  // Tahmini net negatifse satır soluk (sıralama yine brüt farka göre)
+  return (isNum(r.netPct) && Number(r.netPct) < 0 ? '<tr class="arb-dim">' : '<tr>') +
     td('Coin', `<b>${escapeHtml(r.coin)}</b>`, 'head') +
     td('Ucuz borsa (ask)', `${escapeHtml(exName(r.buyEx))} <span class="num muted">${escapeHtml(fmtPx(r.buyAsk))}</span>`) +
     td('Pahalı borsa (bid)', `${escapeHtml(exName(r.sellEx))} <span class="num muted">${escapeHtml(fmtPx(r.sellBid))}</span>`) +
     td('Fark %', `<span class="${isNum(sp) && sp > 0 ? 'arb-pos' : 'muted'}">${escapeHtml(fmtPct(r.spreadPct, 2))}</span>`, 'r num') +
+    td('Tahmini net %', `<span class="${isNum(r.netPct) && Number(r.netPct) < 0 ? 'arb-neg' : ''}" title="${escapeHtml(ARB_NET_TIP)}">${escapeHtml(fmtPct(r.netPct, 2))}</span>`, 'r num') +
     td('Min. 24s hacim $', escapeHtml(fmtUsd(r.minVol)), 'r num') +
     (market !== 'spot'
       ? td('Funding (8s) ucuz / pahalı', `<span title="${escapeHtml(next)}">${escapeHtml(fmtFund(f && f.buy8h))} / ${escapeHtml(fmtFund(f && f.sell8h))}</span>`, 'r num') +
-        td('Funding farkı (8s)', `<span title="pahalı − ucuz">${escapeHtml(fmtFund(f && f.diff8h))}</span>`, 'r num')
+        td('Funding farkı (8s) · yıllık', `<span title="pahalı − ucuz; yıllık = 8s × 3 × 365">${escapeHtml(fmtFund(f && f.diff8h))} · <span class="muted">yıllık ${escapeHtml(fmtPct(f && f.diffApr, 1))}</span></span>`, 'r num')
       : '') +
+    td('Süre', escapeHtml(fmtOpen(r.openSec)), 'r num') +
     td('Veri yaşı', escapeHtml(isNum(r.ageSec) ? `${Math.round(Number(r.ageSec))} sn` : '—'), 'r num') +
     '</tr>';
 }
@@ -1394,6 +1409,6 @@ if (typeof module !== 'undefined') {
     renderDispatches, renderLogLine, kpiHtml, flowBadge, renderFlowRow, webhookExample, visibleSections, EMPTY_NOTE, INTERVALS,
     coinLink, renderOtherCard, cardTypes, CARD_TYPES, flowDetailHtml, renderOpenTrack, renderSeriesItem, renderMoveItem, renderWatch,
     marketKpiHtml, renderFundingRow, renderBigRow, renderLiqRow, normSym, coinSummaryHtml, renderMiniEvent, renderBigHours, renderFeeds, TABS, PAGES,
-    renderArbRow, arbHead, arbExHtml, arbMapHtml, arbSuspiciousHtml, fmtFund,
+    renderArbRow, arbHead, arbExHtml, arbMapHtml, arbSuspiciousHtml, fmtFund, fmtOpen,
   };
 }

@@ -248,15 +248,21 @@ for (const k of ['tracking', 'market', 'coin', 'feeds']) assert(mbr.keys.include
 
 // ── Arbitraj (src/arb.js ARAYÜZ satırı): kaçış, perp/spot sütunları, funding "—", emir dili yok ──
 {
-  const row = { coin: 'PEPE<script>', buyEx: 'binance', buyAsk: 0.0000101, sellEx: 'okx', sellBid: 0.0000103, spreadPct: 1.9802, minVol: 5e7,
-    funding: { buy8h: -0.03, sell8h: null, diff8h: null, buyNext: T0, sellNext: null }, ageSec: 4.4 };
+  const row = { coin: 'PEPE<script>', buyEx: 'binance', buyAsk: 0.0000101, sellEx: 'okx', sellBid: 0.0000103, spreadPct: 1.9802, netPct: 1.7702, minVol: 5e7,
+    funding: { buy8h: -0.03, sell8h: null, diff8h: null, buyNext: T0, sellNext: null, buyApr: -32.85, sellApr: null, diffApr: null }, ageSec: 4.4, openSec: 725 };
   const h = P.renderArbRow(row, 'perp');
   assert(!h.includes('<script>') && h.includes('PEPE&lt;script&gt;'), 'coin escaped');
   const t = strip(h);
-  for (const v of ['Binance', 'OKX', '0.0000101', '0.0000103', '+%1.98', '50.00M', '−%0.0300', '4 sn']) assert(t.includes(v), `arb row shows ${v}: ${t}`);
-  assert(/−%0\.0300 \/ —/.test(t) && (h.match(/data-l="/g) || []).length === 8, 'okx funding "—", 8 perp cells');
+  for (const v of ['Binance', 'OKX', '0.0000101', '0.0000103', '+%1.98', '+%1.77', '50.00M', '−%0.0300', '4 sn', '12 dk']) assert(t.includes(v), `arb row shows ${v}: ${t}`);
+  assert(/−%0\.0300 \/ —/.test(t) && (h.match(/data-l="/g) || []).length === 10, 'okx funding "—", 10 perp cells');
+  assert(!h.startsWith('<tr class="arb-dim"'), 'positive net not dimmed');
+  assert(P.renderArbRow({ ...row, netPct: -0.1 }, 'perp').startsWith('<tr class="arb-dim"'), 'negative net dimmed');
+  const apr = strip(P.renderArbRow({ ...row, funding: { ...row.funding, sell8h: 0.01, diff8h: 0.04, diffApr: 43.8 } }, 'perp'));
+  assert(apr.includes('+%0.0400 · yıllık +%43.8'), 'APR shown: ' + apr);
+  assert.strictEqual(P.fmtOpen(45), '45 sn'); assert.strictEqual(P.fmtOpen(725), '12 dk'); assert.strictEqual(P.fmtOpen(3 * 3600), '3 sa'); assert.strictEqual(P.fmtOpen(null), '—');
+  assert(/Tahmini net %/.test(P.arbHead('spot')) && /transfer\/slippage hariç/.test(P.arbHead('perp')) && /Süre/.test(P.arbHead('perp')), 'net + duration headers');
   const hs = P.renderArbRow({ ...row, funding: undefined }, 'spot');
-  assert.strictEqual((hs.match(/data-l="/g) || []).length, 6, 'spot: no funding cells');
+  assert.strictEqual((hs.match(/data-l="/g) || []).length, 8, 'spot: no funding cells');
   assert(!/Funding/.test(P.arbHead('spot')) && /Funding farkı \(8s\)/.test(P.arbHead('perp')));
   for (const k of ['Ucuz borsa', 'Pahalı borsa', 'Fark %']) assert(P.arbHead('perp').includes(k), 'header ' + k);
   const all = strip(P.arbHead('perp') + h + hs);
