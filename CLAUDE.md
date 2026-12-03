@@ -91,7 +91,7 @@ gösterim + Telegram komutu) her alan ayrı iş sayılır, ortak ARAYÜZ
   Yeni kolon CSV başlığına (`dropCols`, `csvHeader`) ve gerekiyorsa
   README'ye girer; mevcut kolonun adı ya da anlamı değişmez (eski
   haftalık dosyalarla kıyas bozulur). Büyük okuma parça parça yapılır
-  (1024 MB makine, 320 MB heap; haftalık rapor bunun için parçalı okur). Saklama süresi,
+  (512 MB makine, 224 MB heap, rapor alt süreci 128 MB; haftalık rapor bunun için parçalı okur). Saklama süresi,
   silme mantığı ve şema değişikliği onay kapısıdır.
 - Testler: `node test/run.js drops touch weekly spot-flow log-store
   info-unit`.
@@ -119,7 +119,7 @@ info-bt`.
   kopyalar).
 
 ## Çalışma ortamı (canlı)
-- Fly.io, `fra`, tek makine `shared-cpu-2x`, **1024 MB** bellek (30.11.2026 öncesi 512 MB; OOM sonrası artırıldı)
+- Fly.io, `fra`, tek makine `shared-cpu-2x`, **512 MB** bellek (03.12.2026: 1x 1024 MB'ta CPU kotası doluyordu, 2x 512 MB'a dönüldü; rapor alt süreçte)
   (`fly.toml`). Kalıcı disk `/data`: `signals.db`, `cards.db`,
   `flow.db`, `info-settings.json`, `logs/`. Deploy sonrası korunur.
 - `main`'e her push `.github/workflows/fly-deploy.yml` ile **otomatik
@@ -128,7 +128,7 @@ info-bt`.
 - Bellek dar: tüm USDT perpetual evreni tek süreçte tutulur. Coin başına
   dizi, önbellek ya da kuyruk ekleyen değişiklikte bellek etkisi
   raporlanır. Node heap sınırı `fly.toml`'da
-  `NODE_OPTIONS = '--max-old-space-size=320'`; değiştirmek onay kapısıdır.
+  `NODE_OPTIONS = '--max-old-space-size=224'` (03.12.2026, önce 320); değiştirmek onay kapısıdır.
 - Saatler kullanıcıya TSİ (Europe/Istanbul, `DISPLAY_TZ`) yazılır.
   Haftalık rapor her Pazartesi 03:01 TSİ gruba gider, ardından ilgili
   kayıtlar veritabanından **silinir** (`src/weeklyReport.js`).
