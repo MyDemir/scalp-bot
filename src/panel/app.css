@@ -307,3 +307,13 @@ input.inp[type="search"] { width: 220px; }
   .tbl.mstack.grid2 > tbody > tr > td[data-l]::before { float: none; display: block; line-height: 1.5; max-width: none; }
   .tbl.small.mstack > tbody > tr { padding: 4px 10px; }
 }
+
+/* ═══ Arbitraj sayfası ═════════════════════════════════════════════════════ */
+.arb-ex { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.arb-pos { color: var(--accent); font-weight: 600; }
+.arb-sus { margin-top: 8px; }
+.arb-sus > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 6px 0; }
+.arb-sus[open] > summary { color: var(--text); }
+@media (max-width: 720px), (pointer: coarse) {
+  .arb-sus > summary { min-height: 44px; display: flex; align-items: center; }
+}

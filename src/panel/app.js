@@ -676,14 +676,81 @@ function renderFeeds(f) {
     healthRow('Bellekteki 📋 Detay', f.details != null ? n(f.details) + ' / 3000' : '—');
 }
 
+// ── Arbitraj (/api/arb, /api/arb/map; src/arb.js) ─────────────────────────
+// Salt bilgi: başlıklar "Ucuz borsa" / "Pahalı borsa"; emir dili yok. Fiyatlar çarpana göre normalize.
+
+const EX_LABEL = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', gate: 'Gate' };
+const exName = e => EX_LABEL[e] || String(e ?? '—');
+const ARB_MARKET_LABEL = { perp: 'Perp', spot: 'Spot' };
+/** Funding (8 s'e normalize, %) — işaretli, 4 hane; yoksa "—" (OKX funding'i toplu alınamıyor) */
+function fmtFund(v) {
+  if (!isNum(v)) return '—';
+  const n = Number(v);
+  return (n > 0 ? '+' : n < 0 ? '−' : '') + '%' + Math.abs(n).toFixed(4);
+}
+function arbHead(market) {
+  const perp = market !== 'spot';
+  return '<tr><th>Coin</th><th>Ucuz borsa (ask)</th><th>Pahalı borsa (bid)</th><th class="r">Fark %</th><th class="r">Min. 24s hacim $</th>' +
+    (perp ? '<th class="r">Funding (8s) ucuz / pahalı</th><th class="r">Funding farkı (8s)</th>' : '') + '<th class="r">Veri yaşı</th></tr>';
+}
+const arbCols = market => (market === 'spot' ? 6 : 8);
+/** Tek satır (ARAYÜZ: {coin, buyEx, buyAsk, sellEx, sellBid, spreadPct, minVol, funding?, ageSec}) */
+function renderArbRow(r, market) {
+  const f = r && r.funding;
+  const sp = Number(r.spreadPct);
+  const next = f ? `Sonraki funding: ${exName(r.buyEx)} ${fmtTime(f.buyNext)} · ${exName(r.sellEx)} ${fmtTime(f.sellNext)} (TSİ)` : '';
+  return '<tr>' +
+    td('Coin', `<b>${escapeHtml(r.coin)}</b>`, 'head') +
+    td('Ucuz borsa (ask)', `${escapeHtml(exName(r.buyEx))} <span class="num muted">${escapeHtml(fmtPx(r.buyAsk))}</span>`) +
+    td('Pahalı borsa (bid)', `${escapeHtml(exName(r.sellEx))} <span class="num muted">${escapeHtml(fmtPx(r.sellBid))}</span>`) +
+    td('Fark %', `<span class="${isNum(sp) && sp > 0 ? 'arb-pos' : 'muted'}">${escapeHtml(fmtPct(r.spreadPct, 2))}</span>`, 'r num') +
+    td('Min. 24s hacim $', escapeHtml(fmtUsd(r.minVol)), 'r num') +
+    (market !== 'spot'
+      ? td('Funding (8s) ucuz / pahalı', `<span title="${escapeHtml(next)}">${escapeHtml(fmtFund(f && f.buy8h))} / ${escapeHtml(fmtFund(f && f.sell8h))}</span>`, 'r num') +
+        td('Funding farkı (8s)', `<span title="pahalı − ucuz">${escapeHtml(fmtFund(f && f.diff8h))}</span>`, 'r num')
+      : '') +
+    td('Veri yaşı', escapeHtml(isNum(r.ageSec) ? `${Math.round(Number(r.ageSec))} sn` : '—'), 'r num') +
+    '</tr>';
+}
+/** Borsa durumu (snapshot.exchanges): ok → sayı ve yaş; değilse "bayat" + hata */
+function arbExHtml(exchanges) {
+  const ex = exchanges && typeof exchanges === 'object' ? exchanges : {};
+  const keys = Object.keys(ex);
+  if (!keys.length) return '<span class="muted small">Borsa verisi henüz yok.</span>';
+  return keys.map(k => {
+    const e = ex[k] || {};
+    const age = isNum(e.ageSec) ? `${Math.round(Number(e.ageSec))} sn` : '—';
+    const txt = e.ok ? `${exName(k)} · ${e.count ?? 0} sembol · ${age}` : `${exName(k)} · bayat${e.error ? ': ' + String(e.error).slice(0, 80) : ''}`;
+    return `<span class="pill ${e.ok ? 'ok' : 'warn'}" title="${escapeHtml(e.error || 'son veri ' + age + ' önce')}">${escapeHtml(txt)}</span>`;
+  }).join(' ');
+}
+/** Eşleme özeti (/api/arb/map): borsa+piyasa başına listelenen / eşleşen, coin sayıları */
+function arbMapHtml(m) {
+  if (!m) return '<div class="muted">Yükleniyor…</div>';
+  if (m.enabled === false) return '<div class="muted">Arbitraj tablosu kapalı (ARB_ENABLED=0).</div>';
+  const pe = m.perExchange || {};
+  const cell = k => { const x = pe[k]; return x ? `${x.matched ?? 0} / ${x.listed ?? 0}` : '—'; };
+  const exs = [...new Set(Object.keys(pe).map(k => k.split(':')[0]))];
+  const rows = exs.map(e => `<tr>${td('Borsa', escapeHtml(exName(e)), 'head')}${td('Perp eşleşen / liste', escapeHtml(cell(e + ':perp')), 'r num')}${td('Spot eşleşen / liste', escapeHtml(cell(e + ':spot')), 'r num')}</tr>`).join('');
+  const c = m.coins || {};
+  return `<p class="note small">En az 2 borsada bulunan coin: perp <b>${escapeHtml(c.perp ?? 0)}</b> · spot <b>${escapeHtml(c.spot ?? 0)}</b>. Liste saatte bir yenilenir.</p>` +
+    (rows ? `<div class="table-wrap"><table class="tbl mstack grid2"><thead><tr><th>Borsa</th><th class="r">Perp eşleşen / liste</th><th class="r">Spot eşleşen / liste</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="muted">Liste henüz alınmadı.</div>');
+}
+/** Şüpheli eşleşmeler: normalize fiyatı medyandan sapan bacaklar (aynı ad farklı token olabilir), hesaba girmez */
+function arbSuspiciousHtml(list) {
+  if (!Array.isArray(list) || !list.length) return '<div class="muted">Şüpheli eşleşme yok.</div>';
+  return list.map(x => `<div class="li"><b>${escapeHtml(x.coin)}</b> <span>${escapeHtml(exName(x.ex))} ${escapeHtml(ARB_MARKET_LABEL[x.market] || x.market)}</span>` +
+    ` <span class="num muted">${escapeHtml(x.symbol)}</span> <span class="num warn">medyandan ${escapeHtml(fmtAbsPct(x.devPct, 1))}</span></div>`).join('');
+}
+
 // ── Sayfalar, roller ───────────────────────────────────────────────────────
 
-const TABS = ['simdi', 'takip', 'piyasa', 'tepe', 'seviye', 'akis', 'rapor', 'sistem'];
+const TABS = ['simdi', 'takip', 'piyasa', 'arbitraj', 'tepe', 'seviye', 'akis', 'rapor', 'sistem'];
 const PAGES = TABS.concat(['coin']);   // coin: sekme değil, başlıktaki aramadan ya da sembol bağlantısından (#coin/ETHUSDT)
 const SUBS = ['saglik', 'loglar', 'botlar', 'ayarlar', 'webhook'];
 // Yenileme aralıkları (ms): KPI/status 15 sn; kart, temas, tepe defteri, akış 60 sn; loglar 10 sn; log günleri 5 dk
 const INTERVALS = { status: 15000, cards: 60000, events: 60000, touches: 60000, flow: 60000, logs: 10000, logDays: 300000, bots: 30000, settings: 300000,
-  tracking: 30000, market: 60000, coin: 60000, feeds: 30000 };
+  tracking: 30000, market: 60000, coin: 60000, feeds: 30000, arb: 15000, arbMap: 60000 };
 // Yalnız yöneticiye açık Sistem bölümleri ve uçları (/api/logs*, /api/external-bots, /api/settings → üyeye 403)
 const ADMIN_SUBS = ['loglar', 'botlar', 'ayarlar', 'webhook'];
 const ADMIN_KEYS = ['logs', 'logDays', 'bots', 'settings'];
@@ -749,7 +816,7 @@ function initPanel() {
     tab: 'simdi', sub: 'saglik', last: {}, busy: {}, data: {}, err: {},
     openEvent: null, paths: new Map(), flowSel: null, logLevel: 'all', logDay: '', logs: [],
     view: visibleSections(null), forbidden: new Set(),
-    coin: null, coinNow: new Map(), bigHours: 24, flowShow: 100, openDetails: new Set(),
+    coin: null, coinNow: new Map(), bigHours: 24, flowShow: 100, openDetails: new Set(), arbMarket: 'perp', arbAll: false,
   };
 
   // Giriş sonrası adres çubuğunda belirteç kalmasın (oturum yalnız çerezde).
@@ -854,6 +921,7 @@ function initPanel() {
     if (S.tab === 'simdi') k.push('cards');
     else if (S.tab === 'takip') k.push('tracking');
     else if (S.tab === 'piyasa') k.push('market');
+    else if (S.tab === 'arbitraj') k.push('arb', 'arbMap');
     else if (S.tab === 'coin') k.push('coin');
     else if (S.tab === 'tepe') k.push('events');
     else if (S.tab === 'seviye') k.push('touches');
@@ -872,6 +940,12 @@ function initPanel() {
     tracking: async () => { S.data.tracking = await api('/api/tracking?limit=50'); },
     market: async () => { S.data.market = await api('/api/market?limit=30&hours=' + S.bigHours); },
     feeds: async () => { S.data.feeds = await api('/api/feeds'); },
+    arb: async () => {
+      const m = S.arbMarket, a = S.arbAll;
+      const r = await api('/api/arb?market=' + m + '&all=' + (a ? '1' : '0'));
+      if (m === S.arbMarket && a === S.arbAll) S.data.arb = r;
+    },
+    arbMap: async () => { S.data.arbMap = await api('/api/arb/map'); },
     coin: async () => {
       const sym = S.coin;
       if (!sym) return;
@@ -931,6 +1005,8 @@ function initPanel() {
     } else if (key === 'cards') renderCards();
     else if (key === 'tracking') renderTracking();
     else if (key === 'market') renderMarket();
+    else if (key === 'arb') renderArb();
+    else if (key === 'arbMap') renderArbMap();
     else if (key === 'coin') renderCoin();
     else if (key === 'feeds') $('feeds-rows').innerHTML = errBox('feeds') + renderFeeds(S.data.feeds);
     else if (key === 'events') renderEvents();
@@ -1116,6 +1192,36 @@ function initPanel() {
     b.addEventListener('click', () => { S.bigHours = Number(b.dataset.h); renderMarket(); load('market'); });
   }
 
+  // ── Arbitraj ──
+  function renderArb() {
+    const m = S.arbMarket, d = S.data.arb;
+    $('arb-title').textContent = (ARB_MARKET_LABEL[m] || m) + (S.arbAll ? ' · tümü (en fazla 300)' : ' · süzgeçli');
+    $('arb-head').innerHTML = arbHead(m);
+    for (const b of document.querySelectorAll('#arb-market .seg-btn')) b.classList.toggle('active', b.dataset.m === m);
+    for (const b of document.querySelectorAll('#arb-all .seg-btn')) b.classList.toggle('active', (b.dataset.all === '1') === S.arbAll);
+    const n = arbCols(m);
+    if (!d || d.market !== m) { $('arb-ex').innerHTML = errBox('arb'); $('arb-body').innerHTML = `<tr><td colspan="${n}" class="empty">Yükleniyor…</td></tr>`; return; }
+    $('arb-at').textContent = d.updatedAt ? 'güncellendi ' + fmtClock(d.updatedAt) : '';
+    $('arb-ex').innerHTML = errBox('arb') + (d.enabled === false ? '<span class="muted small">Arbitraj tablosu kapalı (ARB_ENABLED=0).</span>' : arbExHtml(d.exchanges));
+    const rows = d.rows || [];
+    $('arb-body').innerHTML = rows.length ? rows.map(r => renderArbRow(r, m)).join('')
+      : `<tr><td colspan="${n}" class="empty">${S.arbAll ? 'Henüz veri yok.' : 'Süzgece uyan fark yok (fark ≥ %0.3, iki borsada 24s hacim ≥ 1M $). “Tümü” ile hepsine bak.'}</td></tr>`;
+  }
+  function renderArbMap() {
+    const d = S.data.arbMap;
+    $('arb-map').innerHTML = errBox('arbMap') + arbMapHtml(d);
+    $('arb-map-at').textContent = d && d.updatedAt ? 'eşleme ' + fmtTime(d.updatedAt) + ' TSİ' : '';
+    const sus = (d && d.suspicious) || [];
+    $('arb-sus-sum').textContent = `Şüpheli eşleşmeler (${sus.length}) — aynı ad, farklı fiyat ölçeği; hesaba girmez`;
+    $('arb-sus').innerHTML = arbSuspiciousHtml(sus);
+  }
+  for (const b of document.querySelectorAll('#arb-market .seg-btn')) {
+    b.addEventListener('click', () => { S.arbMarket = b.dataset.m === 'spot' ? 'spot' : 'perp'; renderArb(); load('arb'); });
+  }
+  for (const b of document.querySelectorAll('#arb-all .seg-btn')) {
+    b.addEventListener('click', () => { S.arbAll = b.dataset.all === '1'; renderArb(); load('arb'); });
+  }
+
   // ── Coin sayfası ──
   async function loadCoinNow(force) {
     const sym = S.coin;
@@ -1288,5 +1394,6 @@ if (typeof module !== 'undefined') {
     renderDispatches, renderLogLine, kpiHtml, flowBadge, renderFlowRow, webhookExample, visibleSections, EMPTY_NOTE, INTERVALS,
     coinLink, renderOtherCard, cardTypes, CARD_TYPES, flowDetailHtml, renderOpenTrack, renderSeriesItem, renderMoveItem, renderWatch,
     marketKpiHtml, renderFundingRow, renderBigRow, renderLiqRow, normSym, coinSummaryHtml, renderMiniEvent, renderBigHours, renderFeeds, TABS, PAGES,
+    renderArbRow, arbHead, arbExHtml, arbMapHtml, arbSuspiciousHtml, fmtFund,
   };
 }

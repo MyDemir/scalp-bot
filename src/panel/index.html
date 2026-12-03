@@ -40,6 +40,7 @@
       <button type="button" class="tab" data-tab="simdi">Şimdi</button>
       <button type="button" class="tab" data-tab="takip">Takip</button>
       <button type="button" class="tab" data-tab="piyasa">Piyasa</button>
+      <button type="button" class="tab" data-tab="arbitraj">Arbitraj</button>
       <button type="button" class="tab" data-tab="tepe">Tepe defteri</button>
       <button type="button" class="tab" data-tab="seviye">Seviyeler</button>
       <button type="button" class="tab" data-tab="akis">Akış</button>
@@ -145,6 +146,38 @@
               <tbody id="fund-bot-body"><tr><td colspan="3" class="empty">Yükleniyor…</td></tr></tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Arbitraj: borsalar arası fiyat farkı (src/arb.js, bellekte anlık tablo; Telegram, kayıt, işlem yok) ── -->
+    <section class="page" id="page-arbitraj" hidden>
+      <div class="sec-head"><h2>Borsalar arası fiyat farkı</h2>
+        <div class="row-gap">
+          <div class="seg" id="arb-market" role="group" aria-label="Piyasa">
+            <button type="button" class="seg-btn active" data-m="perp">Perp</button>
+            <button type="button" class="seg-btn" data-m="spot">Spot</button>
+          </div>
+          <div class="seg" id="arb-all" role="group" aria-label="Süzgeç">
+            <button type="button" class="seg-btn active" data-all="0">Süzgeçli</button>
+            <button type="button" class="seg-btn" data-all="1">Tümü</button>
+          </div>
+        </div>
+      </div>
+      <p class="note">Binance, Bybit, OKX ve Gate arasında aynı coinin fiyat farkı. Yalnız bilgi amaçlıdır; komisyon, transfer süresi ve derinlik hesaba katılmaz. Fark % = (pahalı borsa bid − ucuz borsa ask) / ucuz borsa ask × 100 (bid: en iyi alış teklifi, ask: en iyi satış teklifi). Fiyatlar çarpana göre normalize (1000PEPE → PEPE). 15 sn’de bir yenilenir.</p>
+      <div class="box">
+        <div class="sec-head small"><h3>Eşleme özeti</h3><span class="muted small" id="arb-map-at"></span></div>
+        <div id="arb-map" class="arb-map">Yükleniyor…</div>
+        <details class="arb-sus" id="arb-sus-box"><summary id="arb-sus-sum">Şüpheli eşleşmeler</summary><div id="arb-sus" class="list">—</div></details>
+      </div>
+      <div class="box">
+        <div class="sec-head small"><h3 id="arb-title">Perp</h3><span class="muted small" id="arb-at"></span></div>
+        <div id="arb-ex" class="arb-ex"></div>
+        <div class="table-wrap tall">
+          <table class="tbl mstack grid2">
+            <thead id="arb-head"></thead>
+            <tbody id="arb-body"><tr><td colspan="7" class="empty">Yükleniyor…</td></tr></tbody>
+          </table>
         </div>
       </div>
     </section>
