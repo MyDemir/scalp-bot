@@ -39,16 +39,22 @@ const str = v => (v == null ? '' : String(v)).trim();
 const upper = v => str(v).toUpperCase();
 const arr = v => (Array.isArray(v) ? v : []);
 
+/** Gövdede istek sınırı kodu geldiyse hata geri çekilme işaretini taşır (arb.js okur) */
+function limitErr(err, isLimit, label) {
+  if (isLimit) err.backoff = { limit: true, label };
+  return err;
+}
+
 /** Bybit zarfı: { retCode: 0, result: { list, nextPageCursor } } */
 function bybitResult(body) {
   if (!body || typeof body !== 'object') throw new Error('Bybit: boş yanıt');
-  if (body.retCode != null && Number(body.retCode) !== 0) throw new Error(`Bybit: ${body.retMsg || 'retCode ' + body.retCode}`);
+  if (body.retCode != null && Number(body.retCode) !== 0) throw limitErr(new Error(`Bybit: ${body.retMsg || 'retCode ' + body.retCode}`), [10006, 10018].includes(Number(body.retCode)), `Bybit retCode ${body.retCode}`);
   return body.result || {};
 }
 /** OKX zarfı: { code: '0', data: [...] } */
 function okxData(body) {
   if (!body || typeof body !== 'object') throw new Error('OKX: boş yanıt');
-  if (body.code != null && String(body.code) !== '0') throw new Error(`OKX: ${body.msg || 'code ' + body.code}`);
+  if (body.code != null && String(body.code) !== '0') throw limitErr(new Error(`OKX: ${body.msg || 'code ' + body.code}`), String(body.code) === '50011', `OKX code ${body.code}`);
   return arr(body.data);
 }
 /** Gate: doğrudan dizi; hata { label, message } */

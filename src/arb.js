@@ -45,6 +45,9 @@ const MAP_EVERY_MS = 60 * 60_000;           // enstrüman listeleri saatte bir
 const MAP_RETRY_MS = 5 * 60_000;            // bir borsanın listesi hiç alınamadıysa 5 dk sonra yeniden dene
 const TIMEOUT_MS = 8_000;                   // her borsa isteği
 const BACKLOG_SKIP_MS = 15_000;             // Binance REST kuyruğu bundan doluysa Binance perp fiyatı bu tur atlanır (kart/tohumlama öncelikli)
+const UA = 'scalp-bot/1.0 (+market data reader)';
+const BACKOFF_MIN_MS = 60_000, BACKOFF_MAX_MS = 1_800_000;   // Retry-After sınırları
+const BACKOFF_403_MS = 10 * 60_000, BACKOFF_LIMIT_MS = 2 * 60_000;
 const MAX_ROWS = 300;
 const MAX_OPEN_KEYS = 2000;                // açık kalma süresi Map'i en fazla bu kadar anahtar (aşılırsa en eski atılır)
 const MULT_RE = /^(1000000|100000|10000|1000|1M)(.+)$/;
@@ -208,11 +211,28 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
   let mapAt = 0, updatedAt = null, timers = [], running = false;
   for (const mk of MARKETS) for (const ex of exchanges) { state[mk][ex] = {}; status[mk][ex] = { at: null, error: null }; }
 
+  const backoff = new Map();                     // `${borsa}:${piyasa}` → { until, label }
   async function json(url) {
     stats.requests++;
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } });
-    if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : '?'}`);
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json', 'user-agent': UA } });
+    if (!res || !res.ok) {
+      const err = new Error(`HTTP ${res ? res.status : '?'}`);
+      const st = res && res.status;
+      if (st === 403 || st === 429) {
+        const ra = Number(res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : NaN);
+        err.backoff = { status: st, label: `HTTP ${st}`, retryAfterMs: Number.isFinite(ra) && ra > 0 ? ra * 1000 : null };
+      }
+      throw err;
+    }
     return res.json();
+  }
+  function backoffMsOf(b) {
+    if (b.retryAfterMs) return Math.min(BACKOFF_MAX_MS, Math.max(BACKOFF_MIN_MS, b.retryAfterMs));
+    return b.status === 403 ? BACKOFF_403_MS : BACKOFF_LIMIT_MS;
+  }
+  function backoffText(b) {
+    const mins = Math.max(1, Math.ceil((b.until - now()) / 60_000));
+    return `geri çekildi: ${b.label} (bölge/IP engeli ya da istek sınırı), ${mins} dk sonra yeniden`;
   }
   /** Binance istemcisi zaman aşımı sinyali almaz: 8 sn'de yanıt yoksa hata say (istek kuyrukta bitince yenisi açılır) */
   function withTimeout(p) {
@@ -229,12 +249,22 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
   const ctxOf = (ex, mk) => ({ json, binance: binanceCtx, getPremium, state: state[mk][ex], now });
 
   /** Tek borsa+piyasa işi; aynı iş bitmeden yenisi açılmaz. Hata loglanır, diğerleri sürer. */
-  async function job(key, fn) {
+  async function job(key, fn, bkKey = null) {
+    const bo = bkKey && backoff.get(bkKey);
+    if (bo) {
+      if (now() < bo.until) { const e = new Error(backoffText(bo)); e.quiet = true; throw e; }
+      backoff.delete(bkKey);
+    }
     if (inflight.has(key)) return false;
     inflight.add(key);
     const p = Promise.resolve().then(fn);
     p.catch(() => {}).finally(() => inflight.delete(key));
     try { await withTimeout(p); return true; } catch (err) {
+      if (bkKey && err && err.backoff) {
+        const b = { until: now() + backoffMsOf(err.backoff), label: err.backoff.label };
+        backoff.set(bkKey, b);
+        err.message = backoffText(b);
+      }
       stats.errors++;
       stats.lastError = `${key}: ${err?.message || err}`;
       logger.warn?.(`[ARB] ${stats.lastError}`);
@@ -250,8 +280,11 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
         await job(`liste ${ex}:${mk}`, async () => {
           const list = await ADAPTERS[ex][mk].instruments(ctxOf(ex, mk));
           if (Array.isArray(list) && list.length) lists[mk][ex] = list;
-        });
-      } catch { /* eski liste kalır */ }
+        }, `${ex}:${mk}`);
+      } catch (err) {
+        // eski liste kalır; geri çekilmedeyse borsa durumu da bunu göstersin
+        if (backoff.has(`${ex}:${mk}`)) status[mk][ex] = { at: status[mk][ex]?.at ?? null, error: String(err?.message || err).slice(0, 200) };
+      }
     })));
     for (const mk of MARKETS) maps[mk] = buildMap(lists[mk], cfg);
     mapAt = now();
@@ -297,7 +330,7 @@ function createArb({ config = {}, binance = null, getPremium = null, fetchFn = g
           }
           prices[mk][ex] = { at: now(), data: keep };
           status[mk][ex] = { at: now(), error: null };
-        });
+        }, `${ex}:${mk}`);
       } catch (err) {
         status[mk][ex] = { at: status[mk][ex]?.at ?? null, error: String(err?.message || err).slice(0, 200) };
       }

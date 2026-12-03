@@ -331,6 +331,85 @@ async function e2e() {
   arb.start(); arb.stop();
 }
 
+// ── 5b) Geri çekilme (403 / 429 / limit kodu) ve user-agent ──
+async function backoffChecks() {
+  const w = fakeWorld();
+  const uas = [];
+  const hdr = v => ({ get: k => (k.toLowerCase() === 'retry-after' ? v : null) });
+  w.status = {}; w.retryAfter = {}; w.bodyOverride = {};
+  const base = w.fetchFn;
+  const ff = async (url, opts) => {
+    uas.push(opts.headers['user-agent']);
+    assert.strictEqual(opts.headers.accept, 'application/json', 'accept kept');
+    const ex = ['bybit', 'okx', 'gate', 'binance'].find(e => url.includes(e));
+    if (w.status[ex]) return { ok: false, status: w.status[ex], headers: hdr(w.retryAfter[ex] ?? null), json: async () => ({}) };
+    if (w.bodyOverride[ex]) return { ok: true, status: 200, json: async () => w.bodyOverride[ex] };
+    return base(url, opts);
+  };
+  const cnt = ex => w.calls.filter(u => u.includes(ex)).length;
+  const mk0 = () => createArb({ config: { ...cfgAll.arb, exchanges: ['bybit', 'okx', 'gate'] }, fetchFn: ff, now: () => w.now, logger: quiet });
+  // Eşleme sağlıklı kurulur; hata fiyat turunda gelir (liste isteği de geri çekilmeye uyar: ayrı kontrol aşağıda)
+  const mk = async () => { const a = mk0(); await a._tick('perp'); w.now += 20_000; return a; };
+
+  // 403 → 10 dk istek yok, diğer borsalar etkilenmez, sonra yeniden
+  let arb = await mk();
+  w.status.bybit = 403;
+  await arb._tick('perp');
+  let s = arb.snapshot('perp', { all: true });
+  assert.strictEqual(s.exchanges.bybit.ok, false);
+  assert(/geri çekildi: HTTP 403 .*10 dk sonra yeniden/.test(s.exchanges.bybit.error), s.exchanges.bybit.error);
+  assert.strictEqual(s.exchanges.gate.ok, true, 'gate unaffected'); assert.strictEqual(s.exchanges.gate.error, null);
+  const b0 = cnt('bybit.com'), g0 = cnt('gateio.ws');
+  w.status.bybit = 0;
+  w.now += 5 * 60_000; await arb._tick('perp');
+  assert.strictEqual(cnt('bybit.com'), b0, 'no bybit request during backoff');
+  assert(cnt('gateio.ws') > g0, 'gate keeps polling');
+  s = arb.snapshot('perp'); assert.strictEqual(s.exchanges.bybit.ok, false); assert(/5 dk sonra yeniden/.test(s.exchanges.bybit.error), s.exchanges.bybit.error);
+  w.now += 5 * 60_000 + 1000; await arb._tick('perp');
+  assert(cnt('bybit.com') > b0, 'bybit retried after 10 min');
+
+  // Retry-After 120 → 2 dk (429); 10 sn verilirse en az 60 sn; uç değer 99999 → en çok 30 dk
+  for (const [ra, expectMin, text] of [[120, 2, /2 dk sonra/], [10, 1, /1 dk sonra/], [99999, 30, /30 dk sonra/]]) {
+    arb = await mk(); w.status.gate = 429; w.retryAfter.gate = ra;
+    await arb._tick('perp');
+    s = arb.snapshot('perp');
+    assert(/geri çekildi: HTTP 429/.test(s.exchanges.gate.error) && text.test(s.exchanges.gate.error), `RA ${ra}: ` + s.exchanges.gate.error);
+    const g1 = cnt('gateio.ws'); w.status.gate = 0;
+    w.now += (expectMin * 60_000) - 1000; await arb._tick('perp');
+    assert.strictEqual(cnt('gateio.ws'), g1, `RA ${ra}: still backing off`);
+    w.now += 2000; await arb._tick('perp');
+    assert(cnt('gateio.ws') > g1, `RA ${ra}: retried`);
+  }
+  // Retry-After yok, 429 → 2 dk
+  arb = await mk(); w.status.gate = 429; w.retryAfter.gate = null;
+  await arb._tick('perp');
+  assert(/2 dk sonra/.test(arb.snapshot('perp').exchanges.gate.error));
+  w.status.gate = 0;
+
+  // OKX 50011 (gövde) → geri çekilme 2 dk; spot piyasası ayrı anahtar
+  arb = await mk(); w.bodyOverride.okx = { code: '50011', msg: 'Too many requests', data: [] };
+  await arb._tick('perp');
+  s = arb.snapshot('perp');
+  assert.strictEqual(s.exchanges.okx.ok, false); assert(/geri çekildi: OKX code 50011.*2 dk sonra/.test(s.exchanges.okx.error), s.exchanges.okx.error);
+  assert.strictEqual(s.exchanges.gate.ok, true);
+  const o1 = cnt('okx.com'); w.bodyOverride.okx = null;
+  w.now += 60_000; await arb._tick('perp');
+  assert.strictEqual(cnt('okx.com'), o1, 'okx quiet for 2 min');
+  w.now += 61_000; await arb._tick('perp');
+  assert(cnt('okx.com') > o1, 'okx retried after 2 min');
+  // Bybit retCode 10006
+  arb = await mk(); w.bodyOverride.bybit = { retCode: 10006, retMsg: 'Too many visits', result: {} };
+  await arb._tick('perp');
+  assert(/geri çekildi: Bybit retCode 10006/.test(arb.snapshot('perp').exchanges.bybit.error));
+  w.bodyOverride.bybit = null;
+  // Sıradan hata (503) geri çekilme açmaz
+  arb = await mk(); w.status.okx = 503; await arb._tick('perp'); w.status.okx = 0;
+  const o2 = cnt('okx.com'); w.now += 1000; await arb._tick('perp');
+  assert(!/geri çekildi/.test(arb.snapshot('perp').exchanges.okx.error || ''), 'plain 503 is not a backoff');
+
+  assert(uas.length > 0 && uas.every(u => u === 'scalp-bot/1.0 (+market data reader)'), 'user-agent on every request');
+}
+
 // ── 6) Satır sınırı (all=1 en fazla 300) ──
 async function maxRows() {
   const n = 400, list = i => Array.from({ length: n }, (_, k) => ({ symbol: 'C' + k + 'USDT', base: 'C' + k }));
@@ -367,6 +446,7 @@ function defaultsCheck() {
 (async () => {
   await adapterChecks();
   await e2e();
+  await backoffChecks();
   await maxRows();
   defaultsCheck();
   console.log('PASS: arb (canonical names, ≥2 exchange map, exclude/alias, direction, filters, stale legs, suspicious, funding 8h, exchange failure isolation, parsers, interface shape)');

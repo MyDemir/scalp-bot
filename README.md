@@ -623,6 +623,15 @@ Dış istekler (anahtarsız, herkese açık GET; her biri 8 sn zaman aşımı): 
 15 sn'den doluysa Binance perp fiyatı o tur atlanır), Binance spot weight ≈ 24/dk. Binance funding botun zaten çektiği
 premiumIndex'ten okunur (ek istek yok); `fundingInfo`'da olmayan sembolün aralığı 8 saat sayılır.
 
+**Geri çekilme:** Bir borsa+piyasa HTTP 403 ya da 429 döndürürse, ya da gövdede limit kodu gelirse (OKX `50011`,
+Bybit `retCode` 10006 / 10018) o borsa+piyasaya (enstrüman listesi dahil) istek atılmaz. `Retry-After` varsa o kadar
+saniye (en az 60, en çok 1800); yoksa 403 için 10 dk, 429 / limit kodu için 2 dk. Süre boyunca `/api/arb`
+`exchanges[ad].ok = false` ve `error` "geri çekildi: ... N dk sonra yeniden" yazar; diğer borsalar etkilenmez, süre bitince
+normal tur sürer (liste alınamamışsa eşleme 5 dk'lık yeniden deneme düzenine uyar). Tüm dış isteklere
+`user-agent: scalp-bot/1.0 (+market data reader)` eklenir. Sunucunun bölgesi bir borsada engelliyse (403) alternatif alan adı
+ortam değişkeniyle verilir: `ARB_BYBIT_BASE_URL` (ör. `https://api.bytick.com`), `ARB_OKX_BASE_URL`
+(ör. `https://openapi.okx.com`), `ARB_GATE_BASE_URL`. Varsayılanlar değişmez (`api.bybit.com`, `www.okx.com`, `api.gateio.ws`).
+
 ---
 
 ## Deploy Sonrası Web Panelini Telegram'dan Adminlere Gönderme
