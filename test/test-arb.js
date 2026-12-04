@@ -444,6 +444,10 @@ function defaultsCheck() {
 }
 
 (async () => {
+  // varsayılan kapalı (03.12.2026): ARB_ENABLED verilmezse arb.enabled false, '1' ise true
+  { const { execFileSync } = require('child_process');
+    const rd = env => execFileSync(process.execPath, ['-e', "process.stdout.write(String(require('./src/config').arb.enabled))"], { env: { ...process.env, ARB_ENABLED: env }, encoding: 'utf8' });
+    assert.strictEqual(rd(''), 'false', 'arb default off'); assert.strictEqual(rd('1'), 'true', 'ARB_ENABLED=1 on'); }
   await adapterChecks();
   await e2e();
   await backoffChecks();
