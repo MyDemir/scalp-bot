@@ -5,13 +5,18 @@ const { USDMClient } = require('binance');
 const { createStreamClient } = require('./streamClient');
 const { oiChange1h } = require('./marketData');
 
+// İstek başına zaman aşımı. Kütüphane varsayılanı 5 dk (axios timeout 300000): Binance yanıt vermeyince her istek
+// 3 tekrarla ~15 dk asılı kalıyor, boşluk doldurma ve kuyruk birikiyordu (05.12.2026 canlı: ardından OOM).
+// Gidiş-dönüş ≈ 0,35 sn; 20 sn bol pay. Bekleme sırası (limited) zaman aşımına dahil değil.
+const REST_TIMEOUT_MS = Math.max(1000, Number(process.env.BINANCE_REST_TIMEOUT_MS) || 20_000);
+
 // REST istemcisi — kullanılan uç noktaların hepsi public (key gerektirmez)
 const restClient = new USDMClient({
   api_key:    process.env.BINANCE_API_KEY,
   api_secret: process.env.BINANCE_API_SECRET,
   // Yalnızca test için (yerel sahte sunucu). Üretimde tanımlanmaz → Binance'in varsayılan adresi.
   ...(process.env.BINANCE_REST_BASE_URL ? { baseUrl: process.env.BINANCE_REST_BASE_URL } : {}),
-});
+}, { timeout: REST_TIMEOUT_MS });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -316,6 +321,7 @@ function takeWsStats() {
 module.exports = {
   getPeriodLiquidSymbols,
   restClient,
+  REST_TIMEOUT_MS,
   call,
   restBacklogMs,
   withRetry,
