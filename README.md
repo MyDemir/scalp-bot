@@ -228,6 +228,16 @@ Her kart ve ⚡ uyarı `/data/cards.db`'ye (SQLite) yazılır; sonrasında fiyat
 **Takip 60 dk'da biter** (02.12.2026, kullanıcı kararı; önceden 240 dk): kayıt 60. dakikada tamamlanır (`done = 1`). `low/high/close240`
 sütunları ve `kartlar.csv`'deki `fwd_240_*` kolonları silinmedi, yerleri aynı; yeni satırlarda boş. Yeniden başlatmada yarım kalan
 (60 dk'sı dolmamış) takipler "eksik" işaretlenir; 240'ın boş olması kartı eksik yapmaz.
+
+**Kayıt biçimi ve disk (06.12.2026):** `events`, `dips` ve `stouches` tablolarında gösterge alanı (`data`) yeni satırlarda değer
+dizisi olarak yazılır (`[ksId, v1, v2, …]`); alan adları `keysets` tablosunda bir kez durur (satır ~%60 küçülür). Eski satırlar
+(JSON nesne) okunmaya devam eder; CSV dosyaları (tepeler / dipler / destekler) ve kolonları aynı. Bot açılışında eski biçim satır
+ya da 50 MB'tan fazla boş sayfa varsa veritabanı geçici klasörde (`VACUUM INTO`) kopyalanır, eski satırlar dönüştürülür, kopya
+küçültülüp `cards.db` ile takas edilir (tek seferlik; geçici klasörde ya da `/data`'da yer yoksa atlanır ve loglanır; `/data`
+dar ama kaynak silinince sığıyorsa "RİSKLİ takas" logu ile eski dosya silinip kopya yazılır). Haftalık silmeden sonra normal
+VACUUM disk dolu yüzünden başarısız olursa aynı yol denenir. Haftalık rapor gittiği halde silme başarısız olursa rapor tekrar
+gönderilmez; log "gönderildi, SİLİNEMEDİ" der, `weekly-state.json`'a `purgeCutoff` yazılır ve silme 10 dk arayla yeniden
+denenir (başarıda alan silinir).
 - `/gecmis ETH [adet]` — coinin son kartları + sonrasında fiyat
 - `/istatistik [gün]` — kart sınıfları (dip 5/15/30/60 dk · 60 dk tepe · 60. dk) (RSI 2/3–3/3, Dirençte, hacim, seri içi, negatif tepe …) ve ⚡ uyarılar için
   "sonraki 60 dk" medyanları — backtest'teki tablonun canlı hali
