@@ -18,6 +18,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const os   = require('os');
 
 const MIN = 60_000;
 const WINDOWS = [5, 15, 30, 60, 240];          // kart sonrası (dk) sütunları — eski veritabanına eksik sütunlar eklenir
@@ -34,86 +35,76 @@ const EVENT_WINDOWS = [5, 15, 30, 60, 240];    // tepe adayı sonrası (dk)
 const TOUCH_SNAPS = [5, 15, 30];
 const SETUP_COLS_DB = [['setup', 'INTEGER'], ['setupS', 'INTEGER'], ['setupPump', 'REAL'], ['v3S', 'INTEGER']];   // cards sonu (yalnız ADD COLUMN)               // seviye teması kısa pencereleri (60 dk ayrıca)
 
-function defaultFile() {
-  const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'signals.db');
-  return process.env.CARDS_DB_PATH || path.join(path.dirname(dbPath), 'cards.db');
+const COMPACT_FREE_BYTES = 50 * 1048576;       // açılışta boş sayfa bu kadarı aşarsa küçült
+const DATA_TABLES = ['events', 'dips', 'stouches'];   // data = [ksId, v1, v2, …] (alan adları keysets'te); eski satırlar JSON nesne
+const KEYSETS_SQL = 'CREATE TABLE IF NOT EXISTS keysets (id INTEGER PRIMARY KEY, keys TEXT NOT NULL UNIQUE)';
+const KEYSET_CACHE_MAX = 5000;                 // önbellek sigortası: aşılırsa boşaltılır (eksikte tablodan okunur)
+
+/** Şema (yalnız CREATE IF NOT EXISTS / ADD COLUMN) + WAL ile açar */
+function initDb(Database, file) {
+  const db = new Database(file);
+  db.pragma('journal_mode = WAL');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cards (
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL, symbol TEXT NOT NULL, t INTEGER NOT NULL,
+      seq INTEGER, price REAL NOT NULL, data TEXT,
+      ${WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL,`).join('\n        ')}
+      done INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS cards_t ON cards(t);
+    CREATE INDEX IF NOT EXISTS cards_sym_t ON cards(symbol, t);
+    CREATE TABLE IF NOT EXISTS touches (
+      id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT, value REAL,
+      hits INTEGER, rsiok INTEGER, card INTEGER, emagap REAL,
+      pb REAL, pbmin INTEGER, emamin INTEGER, brokemin INTEGER, brokeafterema INTEGER, held INTEGER,
+      up REAL, dn REAL, c60 REAL, pb0 REAL, belowmin INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS touches_t ON touches(t);
+    CREATE TABLE IF NOT EXISTS paths (
+      id TEXT PRIMARY KEY, symbol TEXT, t INTEGER, entry REAL, n INTEGER, data BLOB
+    );
+    CREATE INDEX IF NOT EXISTS paths_t ON paths(t);
+  `);
+  db.exec(`CREATE TABLE IF NOT EXISTS events (
+      id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, price REAL, dropt INTEGER, dropmin INTEGER,
+      card INTEGER, cardgrade INTEGER, rsiok INTEGER, hits INTEGER, data TEXT,
+      ${EVENT_WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL`).join(', ')}
+    );
+    CREATE INDEX IF NOT EXISTS events_t ON events(t);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS dips (
+      id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, price REAL, bouncet INTEGER, bouncemin INTEGER,
+      card INTEGER, cardgrade INTEGER, outcome TEXT, data TEXT,
+      ${EVENT_WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL`).join(', ')}
+    );
+    CREATE INDEX IF NOT EXISTS dips_t ON dips(t);
+    CREATE TABLE IF NOT EXISTS stouches (
+      id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT, value REAL, lvtouches INTEGER,
+      card INTEGER, dip INTEGER, rally REAL, rallymin INTEGER, brokemin INTEGER, abovemin INTEGER, held INTEGER,
+      up REAL, dn REAL, c60 REAL, wick0 REAL,
+      ${TOUCH_SNAPS.map(w => `up${w} REAL, dn${w} REAL, c${w} REAL`).join(', ')}, data TEXT
+    );
+    CREATE INDEX IF NOT EXISTS stouches_t ON stouches(t);`);
+  // Sonradan eklenen sütunlar (eski veritabanı): dibin indiği ortalama
+  const tcols = new Set(db.prepare('PRAGMA table_info(touches)').all().map(c => c.name));
+  for (const [c, type] of [['stop', 'TEXT'], ['stopdepth', 'REAL'], ['falling', 'INTEGER'], ['lvtouches', 'INTEGER'],
+    ...TOUCH_SNAPS.flatMap(w => [[`pb${w}`, 'REAL'], [`dn${w}`, 'REAL'], [`c${w}`, 'REAL']]), ['pb0', 'REAL'], ['belowmin', 'INTEGER']]) {
+    if (!tcols.has(c)) db.exec(`ALTER TABLE touches ADD COLUMN ${c} ${type}`);
+  }
+  const ecols = new Set(db.prepare('PRAGMA table_info(events)').all().map(c => c.name));
+  if (!ecols.has('outcome')) db.exec('ALTER TABLE events ADD COLUMN outcome TEXT');
+  // Sonradan eklenen pencereler (5 / 30 dk): eski tablolara sütun ekle
+  const ccols = new Set(db.prepare('PRAGMA table_info(cards)').all().map(c => c.name));
+  for (const [tbl, have, ws] of [['cards', ccols, WINDOWS], ['events', ecols, EVENT_WINDOWS]]) {
+    for (const w of ws) for (const k of ['low', 'high', 'close']) if (!have.has(`${k}${w}`)) db.exec(`ALTER TABLE ${tbl} ADD COLUMN ${k}${w} REAL`);
+  }
+  // ⭐ v3 B kurulum kartı (25.11.2026): tablonun sonuna; eski satırlarda boş
+  for (const [c, type] of SETUP_COLS_DB) if (!ccols.has(c)) db.exec(`ALTER TABLE cards ADD COLUMN ${c} ${type}`);
+  db.exec(KEYSETS_SQL);
+  return db;
 }
 
-/**
- * @param {object} o
- * @param {boolean} [o.recover=true]  açılışta yarım takipleri "eksik" kapat (yalnız bot; dışa aktarma gibi yan araçlar false)
- */
-function createCardStore({ file = defaultFile(), logger = console, recover = true } = {}) {
-  let db = null;
-  try {
-    const Database = require('better-sqlite3');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    db = new Database(file);
-    db.pragma('journal_mode = WAL');
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS cards (
-        id TEXT PRIMARY KEY, kind TEXT NOT NULL, symbol TEXT NOT NULL, t INTEGER NOT NULL,
-        seq INTEGER, price REAL NOT NULL, data TEXT,
-        ${WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL,`).join('\n        ')}
-        done INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE INDEX IF NOT EXISTS cards_t ON cards(t);
-      CREATE INDEX IF NOT EXISTS cards_sym_t ON cards(symbol, t);
-      CREATE TABLE IF NOT EXISTS touches (
-        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT, value REAL,
-        hits INTEGER, rsiok INTEGER, card INTEGER, emagap REAL,
-        pb REAL, pbmin INTEGER, emamin INTEGER, brokemin INTEGER, brokeafterema INTEGER, held INTEGER,
-        up REAL, dn REAL, c60 REAL, pb0 REAL, belowmin INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS touches_t ON touches(t);
-      CREATE TABLE IF NOT EXISTS paths (
-        id TEXT PRIMARY KEY, symbol TEXT, t INTEGER, entry REAL, n INTEGER, data BLOB
-      );
-      CREATE INDEX IF NOT EXISTS paths_t ON paths(t);
-    `);
-    db.exec(`CREATE TABLE IF NOT EXISTS events (
-        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, price REAL, dropt INTEGER, dropmin INTEGER,
-        card INTEGER, cardgrade INTEGER, rsiok INTEGER, hits INTEGER, data TEXT,
-        ${EVENT_WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL`).join(', ')}
-      );
-      CREATE INDEX IF NOT EXISTS events_t ON events(t);`);
-    db.exec(`CREATE TABLE IF NOT EXISTS dips (
-        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, price REAL, bouncet INTEGER, bouncemin INTEGER,
-        card INTEGER, cardgrade INTEGER, outcome TEXT, data TEXT,
-        ${EVENT_WINDOWS.map(w => `low${w} REAL, high${w} REAL, close${w} REAL`).join(', ')}
-      );
-      CREATE INDEX IF NOT EXISTS dips_t ON dips(t);
-      CREATE TABLE IF NOT EXISTS stouches (
-        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, t INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT, value REAL, lvtouches INTEGER,
-        card INTEGER, dip INTEGER, rally REAL, rallymin INTEGER, brokemin INTEGER, abovemin INTEGER, held INTEGER,
-        up REAL, dn REAL, c60 REAL, wick0 REAL,
-        ${TOUCH_SNAPS.map(w => `up${w} REAL, dn${w} REAL, c${w} REAL`).join(', ')}, data TEXT
-      );
-      CREATE INDEX IF NOT EXISTS stouches_t ON stouches(t);`);
-    // Sonradan eklenen sütunlar (eski veritabanı): dibin indiği ortalama
-    const tcols = new Set(db.prepare('PRAGMA table_info(touches)').all().map(c => c.name));
-    for (const [c, type] of [['stop', 'TEXT'], ['stopdepth', 'REAL'], ['falling', 'INTEGER'], ['lvtouches', 'INTEGER'],
-      ...TOUCH_SNAPS.flatMap(w => [[`pb${w}`, 'REAL'], [`dn${w}`, 'REAL'], [`c${w}`, 'REAL']]), ['pb0', 'REAL'], ['belowmin', 'INTEGER']]) {
-      if (!tcols.has(c)) db.exec(`ALTER TABLE touches ADD COLUMN ${c} ${type}`);
-    }
-    const ecols = new Set(db.prepare('PRAGMA table_info(events)').all().map(c => c.name));
-    if (!ecols.has('outcome')) db.exec('ALTER TABLE events ADD COLUMN outcome TEXT');
-    // Sonradan eklenen pencereler (5 / 30 dk): eski tablolara sütun ekle
-    const ccols = new Set(db.prepare('PRAGMA table_info(cards)').all().map(c => c.name));
-    for (const [tbl, have, ws] of [['cards', ccols, WINDOWS], ['events', ecols, EVENT_WINDOWS]]) {
-      for (const w of ws) for (const k of ['low', 'high', 'close']) if (!have.has(`${k}${w}`)) db.exec(`ALTER TABLE ${tbl} ADD COLUMN ${k}${w} REAL`);
-    }
-    // ⭐ v3 B kurulum kartı (25.11.2026): tablonun sonuna; eski satırlarda boş
-    for (const [c, type] of SETUP_COLS_DB) if (!ccols.has(c)) db.exec(`ALTER TABLE cards ADD COLUMN ${c} ${type}`);
-    // Açılışta yarım takipler kapanır; 60 dk penceresi dolmuşsa (takip artık 60 dk) eksik sayılmaz
-    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = CASE WHEN close60 IS NULL THEN 1 ELSE 0 END WHERE done = 0').run().changes : 0;
-    if (n) logger.log(`[GEÇMİŞ] Yeniden başlatma: ${n} yarım takip "eksik" olarak kapatıldı`);
-  } catch (err) {
-    logger.error(`[GEÇMİŞ] ${file} açılamadı (${err.message}) — kart geçmişi KAPALI, bot çalışmaya devam ediyor`);
-    db = null;
-  }
-
-  const st = db && {
+function prepareSt(db) {
+  return {
     insert: db.prepare('INSERT OR IGNORE INTO cards (id, kind, symbol, t, seq, price, data, setup, setupS, setupPump, v3S) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     upd: Object.fromEntries(WINDOWS.map(w => [w, db.prepare(`UPDATE cards SET low${w} = ?, high${w} = ?, close${w} = ?, done = ?, partial = ? WHERE id = ?`)])),
     close: db.prepare('UPDATE cards SET done = 1, partial = 1 WHERE id = ?'),
@@ -146,6 +137,232 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     oEvent: db.prepare('SELECT MIN(t) AS t FROM events'),
     oTouch: db.prepare('SELECT MIN(t) AS t FROM touches'),
   };
+}
+
+/**
+ * Alan adı kümeleri: nesne → '[ksId, v1, v2, …]' (undefined → null); keys = JSON dizi metni, keysets tablosunda bir kez.
+ * Okuma: '[' → keyset ile nesne, '{' → eski biçim JSON.parse. Önbellek: keys metni → id, id → keys dizisi.
+ */
+function createKeysets(getDb) {
+  const byText = new Map(), byId = new Map();
+  let q = null, qDb = null;
+  const prep = () => {
+    const db = getDb();
+    if (!db) throw new Error('veritabanı kapalı');
+    if (qDb !== db) {
+      qDb = db;
+      q = { ins: db.prepare('INSERT OR IGNORE INTO keysets (keys) VALUES (?)'), id: db.prepare('SELECT id FROM keysets WHERE keys = ?'), keys: db.prepare('SELECT keys FROM keysets WHERE id = ?') };
+    }
+    return q;
+  };
+  const remember = (txt, id, keys) => {
+    if (byId.size >= KEYSET_CACHE_MAX) { byText.clear(); byId.clear(); }
+    byText.set(txt, id); byId.set(id, keys);
+  };
+  function idOf(keys) {
+    const txt = JSON.stringify(keys);
+    let id = byText.get(txt);
+    if (id != null) return id;
+    const x = prep();
+    x.ins.run(txt);
+    id = x.id.get(txt).id;
+    remember(txt, id, keys);
+    return id;
+  }
+  function keysOf(id) {
+    let keys = byId.get(id);
+    if (keys) return keys;
+    const r = prep().keys.get(id);
+    if (!r) return null;
+    keys = JSON.parse(r.keys);
+    remember(r.keys, id, keys);
+    return keys;
+  }
+  return {
+    encode(obj) {
+      const o = obj ?? {};
+      const keys = Object.keys(o);
+      const arr = new Array(keys.length + 1);
+      arr[0] = idOf(keys);
+      for (let i = 0; i < keys.length; i++) { const v = o[keys[i]]; arr[i + 1] = v === undefined ? null : v; }
+      return JSON.stringify(arr);
+    },
+    decode(s) {
+      if (!s) return {};
+      try {
+        if (s[0] !== '[') return JSON.parse(s);
+        const a = JSON.parse(s), keys = keysOf(a[0]);
+        if (!keys) return {};
+        const o = {};
+        for (let i = 0; i < keys.length; i++) {
+          const v = i + 1 < a.length ? a[i + 1] : null;
+          if (keys[i] === '__proto__') Object.defineProperty(o, '__proto__', { value: v, enumerable: true, writable: true, configurable: true });
+          else o[keys[i]] = v;
+        }
+        return o;
+      } catch { return {}; }
+    },
+    reset() { byText.clear(); byId.clear(); q = null; qDb = null; },
+    size: () => byId.size,
+  };
+}
+
+/** Eski biçim (JSON nesne) data satırı var mı (events / dips / stouches) */
+function hasLegacy(db) {
+  return DATA_TABLES.some(t => db.prepare(`SELECT EXISTS(SELECT 1 FROM ${t} WHERE substr(data, 1, 1) = '{') AS x`).get().x === 1);
+}
+
+/** Eski biçim satırları yeni biçime çevirir; 500'lük parça, parça başına bir transaction (tüm tablo belleğe alınmaz) → çevrilen satır */
+function convertLegacy(db, batch = 500) {
+  const ks = createKeysets(() => db);
+  let n = 0;
+  for (const t of DATA_TABLES) {
+    const sel = db.prepare(`SELECT rowid AS r, data FROM ${t} WHERE rowid > ? ORDER BY rowid LIMIT ?`);
+    const upd = db.prepare(`UPDATE ${t} SET data = ? WHERE rowid = ?`);
+    const run = db.transaction(rows => {
+      for (const x of rows) {
+        if (typeof x.data !== 'string' || x.data[0] !== '{') continue;
+        let o; try { o = JSON.parse(x.data); } catch { continue; }
+        upd.run(ks.encode(o), x.r); n++;
+      }
+    });
+    let last = 0;
+    for (;;) {
+      const rows = sel.all(last, batch);
+      if (!rows.length) break;
+      last = rows[rows.length - 1].r;
+      run(rows);
+      if (rows.length < batch) break;
+    }
+  }
+  return n;
+}
+
+function defaultFile() {
+  const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'signals.db');
+  return process.env.CARDS_DB_PATH || path.join(path.dirname(dbPath), 'cards.db');
+}
+
+/**
+ * @param {object} o
+ * @param {boolean} [o.recover=true]  açılışta yarım takipleri "eksik" kapat (yalnız bot; dışa aktarma gibi yan araçlar false)
+ */
+function createCardStore({ file = defaultFile(), logger = console, recover = true, statfs = null, tmpDir = null, vacuum = null } = {}) {
+  let db = null, Database = null;
+  const ks = createKeysets(() => db);
+  const dec = s => ks.decode(s);
+  try {
+    Database = require('better-sqlite3');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    db = initDb(Database, file);
+    // Açılışta yarım takipler kapanır; 60 dk penceresi dolmuşsa (takip artık 60 dk) eksik sayılmaz
+    const n = recover ? db.prepare('UPDATE cards SET done = 1, partial = CASE WHEN close60 IS NULL THEN 1 ELSE 0 END WHERE done = 0').run().changes : 0;
+    if (n) logger.log(`[GEÇMİŞ] Yeniden başlatma: ${n} yarım takip "eksik" olarak kapatıldı`);
+  } catch (err) {
+    logger.error(`[GEÇMİŞ] ${file} açılamadı (${err.message}) — kart geçmişi KAPALI, bot çalışmaya devam ediyor`);
+    try { db?.close(); } catch { /* yok */ }
+    db = null;
+  }
+
+  let st = db && prepareSt(db);
+
+  // ── Küçültme (VACUUM INTO geçici kopya + eski biçim satırları dönüştürme + dosya takası) ──
+  const freeOf = dir => { const x = (statfs || fs.statfsSync)(dir); return Number(x.bavail) * Number(x.bsize); };
+  const MB = b => `${(b / 1048576).toFixed(1)} MB`;
+  const rmQuiet = f => { try { fs.rmSync(f, { force: true }); } catch { /* yok */ } };
+  const fsyncFile = f => { const fd = fs.openSync(f, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } };
+  const fsyncDir = d => { try { const fd = fs.openSync(d, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch { /* bazı FS'lerde yok */ } };
+  function reopen(f) {
+    db = initDb(Database, f);
+    st = prepareSt(db);
+    ks.reset();
+  }
+
+  /**
+   * Veritabanını geçici klasörde küçültür (VACUUM INTO), kopyada eski biçim (JSON nesne) data satırlarını dizi biçimine
+   * çevirir, kopyayı VACUUM'lar ve cards.db ile takas eder. Kaynağa dokunulmadan olan hatada eski dosyayla devam edilir.
+   * Store nesnesi aynı kalır; db / st / keyset önbelleği yenilenir.
+   * @returns {{before:number, after:number, converted:number, risky:boolean}|null}  null = yapılmadı (loglandı)
+   */
+  function compact(reason) {
+    if (!db) return null;
+    const tdir = tmpDir || os.tmpdir();
+    let tmp = null, copy = null, srcClosed = false, srcGone = false;
+    const t0 = Date.now();
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const before = fs.statSync(file).size;
+      const tFree = freeOf(tdir);
+      if (tFree < before * 1.2) {
+        logger.error(`[GEÇMİŞ] küçültme atlandı (${reason}): geçici klasörde yer yok (${MB(tFree)} boş, gereken ${MB(before * 1.2)})`);
+        return null;
+      }
+      tmp = path.join(tdir, `cards-compact-${process.pid}-${Date.now()}.db`);
+      rmQuiet(tmp);
+      db.prepare('VACUUM INTO ?').run(tmp);
+      copy = new Database(tmp);
+      copy.exec(KEYSETS_SQL);
+      const converted = convertLegacy(copy);
+      copy.exec('VACUUM');
+      copy.close(); copy = null;
+      const after = fs.statSync(tmp).size;
+      const dir = path.dirname(file);
+      const dFree = freeOf(dir);
+      const walSize = ['-wal', '-shm'].reduce((a, x) => a + (fs.existsSync(file + x) ? fs.statSync(file + x).size : 0), 0);
+      const risky = dFree < after * 1.1;
+      if (risky && dFree + before + walSize < after * 1.05) throw new Error(`/data'da kopya için yer yok (${MB(dFree)} boş, kopya ${MB(after)})`);
+      db.close(); db = null; srcClosed = true;
+      if (!risky) {
+        const nf = file + '.new';
+        rmQuiet(nf);
+        fs.copyFileSync(tmp, nf);
+        fsyncFile(nf);
+        rmQuiet(file + '-wal'); rmQuiet(file + '-shm');
+        fs.renameSync(nf, file);
+        srcGone = true;
+        fsyncDir(dir);
+      } else {
+        logger.error(`[GEÇMİŞ] RİSKLİ takas (${reason}): /data'da ${MB(dFree)} boş, kopya ${MB(after)} — cards.db silinip kopya yazılıyor; kopya ${tmp}'de duruyor`);
+        rmQuiet(file + '-wal'); rmQuiet(file + '-shm');
+        fs.rmSync(file);
+        srcGone = true;
+        fs.copyFileSync(tmp, file);
+        fsyncFile(file);
+        fsyncDir(dir);
+      }
+      rmQuiet(tmp);
+      reopen(file);
+      logger.log(`[GEÇMİŞ] küçültme (${reason}): ${MB(before)} → ${MB(after)}, ${converted} satır yeni biçime çevrildi${risky ? ' (riskli yol)' : ''}, ${((Date.now() - t0) / 1000).toFixed(1)} sn`);
+      return { before, after, converted, risky };
+    } catch (err) {
+      try { copy?.close(); } catch { /* yok */ }
+      if (!srcClosed) {
+        if (tmp) rmQuiet(tmp);
+        logger.error(`[GEÇMİŞ] küçültme yapılamadı (${reason}): ${err.message} — eski dosyayla devam`);
+        return null;
+      }
+      if (!srcGone) {
+        rmQuiet(file + '.new');
+        if (tmp) rmQuiet(tmp);
+        logger.error(`[GEÇMİŞ] takas yapılamadı (${reason}): ${err.message} — eski dosya yeniden açılıyor`);
+        try { reopen(file); } catch (e2) { db = null; st = null; logger.error(`[GEÇMİŞ] ${file} yeniden açılamadı (${e2.message}) — kart geçmişi KAPALI`); }
+        return null;
+      }
+      // Kaynak silindi, kopya yazılamadı: kopyayla (geçici klasörde) devam; kalıcı değil
+      logger.error(`[GEÇMİŞ] RİSKLİ takas yarıda kaldı (${reason}): ${err.message} — cards.db yok, geçici kopya ${tmp} ile devam (yeniden başlatmada kaybolur; elle ${file}'a kopyalanmalı)`);
+      try { reopen(tmp); } catch (e2) { db = null; st = null; logger.error(`[GEÇMİŞ] geçici kopya açılamadı (${e2.message}) — kart geçmişi KAPALI`); }
+      return null;
+    }
+  }
+
+  // Açılışta (yalnız bot): eski biçim satır varsa ya da boş sayfa > 50 MB ise tek seferlik dönüştürme + küçültme
+  if (db && recover) {
+    try {
+      const legacy = hasLegacy(db);
+      const freeB = db.pragma('freelist_count', { simple: true }) * db.pragma('page_size', { simple: true });
+      if (legacy || freeB > COMPACT_FREE_BYTES) compact(legacy ? 'eski biçim satırlar' : `boş sayfa ${MB(freeB)}`);
+    } catch (err) { logger.error(`[GEÇMİŞ] küçültme denetimi: ${err.message}`); }
+  }
 
   const open = new Map();   // symbol → [{ id, t, price, lo, hi, last, rec }]
   let openN = 0;
@@ -244,7 +461,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     /** Düşüş olayı (src/eventLog.js finish() çıktısı) */
     addEvent(e) {
       const row = { id: e.id, symbol: e.symbol, t: e.t, price: e.price, dropt: e.dropT, dropmin: e.dropMin, card: e.card ? 1 : 0,
-        cardgrade: e.cardGrade ?? null, rsiok: e.feat?.rsiOk ? 1 : 0, hits: e.feat?.hits ?? null, data: JSON.stringify(e.feat ?? {}), outcome: e.outcome ?? 'düştü' };
+        cardgrade: e.cardGrade ?? null, rsiok: e.feat?.rsiOk ? 1 : 0, hits: e.feat?.hits ?? null, data: ks.encode(e.feat ?? {}), outcome: e.outcome ?? 'düştü' };
       for (const w of EVENT_WINDOWS) for (const k of ['low', 'high', 'close']) row[`${k}${w}`] = e.out?.[w]?.[k] ?? null;
       safe(() => st.eIns.run(row), 'düşüş kaydı');
     },
@@ -253,7 +470,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
       if (!db) return;
       try {
         const row = { id: e.id, symbol: e.symbol, t: e.t, price: e.price, bouncet: e.bounceT ?? null, bouncemin: e.bounceMin ?? null, card: e.card ? 1 : 0,
-          cardgrade: e.cardGrade ?? null, outcome: e.outcome ?? null, data: JSON.stringify(e.feat ?? {}) };
+          cardgrade: e.cardGrade ?? null, outcome: e.outcome ?? null, data: ks.encode(e.feat ?? {}) };
         for (const w of EVENT_WINDOWS) for (const k of ['low', 'high', 'close']) row[`${k}${w}`] = e.out?.[w]?.[k] ?? null;
         st.dIns.run(row);
       } catch (err) { logger.error(`[DİP] kayıt: ${err.message}`); }
@@ -267,17 +484,17 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
           rally: rally ?? null, rallymin: rallyMin ?? null, brokemin: brokeMin ?? null, abovemin: aboveMin ?? null, held: held ? 1 : 0,
           up: up ?? null, dn: dn ?? null, c60: c60 ?? null, wick0: wick0 ?? null };
         for (const w of TOUCH_SNAPS) for (const k of ['up', 'dn', 'c']) { row[`${k}${w}`] = rest[`${k}${w}`] ?? null; delete rest[`${k}${w}`]; }
-        row.data = JSON.stringify(rest);
+        row.data = ks.encode(rest);
         st.sIns.run(row);
       } catch (err) { logger.error(`[DESTEK] kayıt: ${err.message}`); }
     },
     /** Dip adaylarını PARÇA PARÇA okur (forEachEvent gibi). fn(dip) → (async olabilir) */
     async forEachDip({ since = 0, until = Number.MAX_SAFE_INTEGER, batch = 100 } = {}, fn) {
-      return chunked('dips', since, until, batch, rowToDip, fn);
+      return chunked('dips', since, until, batch, r => rowToDip(r, dec), fn);
     },
     /** Destek temaslarını PARÇA PARÇA okur (500'lük). fn(temas) → (async olabilir) */
     async forEachSTouch({ since = 0, until = Number.MAX_SAFE_INTEGER, batch = 500 } = {}, fn) {
-      return chunked('stouches', since, until, batch, rowToSTouch, fn);
+      return chunked('stouches', since, until, batch, r => rowToSTouch(r, dec), fn);
     },
     /** Tepe sonrası 1m yolu (eventLog onPath): buf = Float32Array [h%, l%, c%] × n, girişe göre */
     addPath(r) {
@@ -300,10 +517,15 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
         for (let k = arr.length - 1; k >= 0; k--) if (arr[k].t < cutoff) { arr.splice(k, 1); openN--; }
         if (!arr.length) open.delete(sym);
       }
-      safe(() => { db.pragma('wal_checkpoint(TRUNCATE)'); db.exec('VACUUM'); }, 'vacuum');
+      if (!r) return null;                       // silme başarısız: çağıran (haftalık iş) yeniden dener
+      // Disk geri kazanımı: normal VACUUM (yerinde, geçici dosya ister); hata (ör. disk dolu) → VACUUM INTO geçici kopya + takas
+      try { db.pragma('wal_checkpoint(TRUNCATE)'); (vacuum || (d => d.exec('VACUUM')))(db); }
+      catch (err) { logger.error(`[GEÇMİŞ] vacuum: ${err.message} — geçici kopya ile küçültme deneniyor`); compact('silme sonrası'); }
       return r;
     },
-    eventsSince: t => (safe(() => st.eSince.all(t), 'sorgu') || []).map(rowToEvent),
+    /** Elle / test: küçültme yardımcısı (VACUUM INTO + dönüştürme + takas); sonuç ya da null */
+    compact: (reason = 'elle') => compact(reason),
+    eventsSince: t => (safe(() => st.eSince.all(t), 'sorgu') || []).map(r => rowToEvent(r, dec)),
     /**
      * Tepe adaylarını PARÇA PARÇA okur (bellek: bir parça) — haftalık rapor, /kacan, /teyit, /disaaktar.
      * Parçalar arasında olay döngüsüne nefes aldırılır (mum işleme gecikmesin). fn(olay) → (async olabilir)
@@ -318,7 +540,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
         const rows = safe(() => (outcome ? q.all(last, since, until, outcome, batch) : q.all(last, since, until, batch)), 'sorgu') || [];
         if (!rows.length) break;
         last = rows[rows.length - 1]._rid;
-        for (const r of rows) { const x = fn(rowToEvent(r)); if (x && typeof x.then === 'function') await x; n++; }
+        for (const r of rows) { const x = fn(rowToEvent(r, dec)); if (x && typeof x.then === 'function') await x; n++; }
         if (rows.length < batch) break;
         await new Promise(res => setImmediate(res));
       }
@@ -398,7 +620,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     recentTouches: limit => (safe(() => st.rTouches.all(clampLimit(limit)), 'sorgu') || []).map(rowToTouch),
     /** Panel: en yeni tepe adayları (+ hasPath: tepe sonrası 1m yol kaydı var mı); outcome verilirse yalnız o sonuç */
     recentEvents: (limit, outcome = null) => (safe(() => (outcome ? st.rEventsBy.all(String(outcome), clampLimit(limit)) : st.rEvents.all(clampLimit(limit))), 'sorgu') || [])
-      .map(r => ({ ...rowToEvent(r), hasPath: Boolean(r.haspath) })),
+      .map(r => ({ ...rowToEvent(r, dec), hasPath: Boolean(r.haspath) })),
     /** Panel: tek yol { id, symbol, t, entry, n, buf:Float32Array [h%,l%,c%]×n } ya da null */
     pathById: id => {
       const r = safe(() => st.pById.get(String(id)), 'sorgu');
@@ -427,7 +649,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     },
     /** Panel: bir coinin `since` sonrasındaki tepe adayları (events_t aralığıyla sınırlı tarama) */
     eventsOf: (symbol, since, limit = 20) => (safe(() => db.prepare('SELECT e.*, EXISTS(SELECT 1 FROM paths p WHERE p.id = e.id) AS haspath FROM events e WHERE e.t >= ? AND e.symbol = ? ORDER BY e.t DESC LIMIT ?')
-      .all(Number(since) || 0, String(symbol), clampLimit(limit)), 'sorgu') || []).map(r => ({ ...rowToEvent(r), hasPath: Boolean(r.haspath) })),
+      .all(Number(since) || 0, String(symbol), clampLimit(limit)), 'sorgu') || []).map(r => ({ ...rowToEvent(r, dec), hasPath: Boolean(r.haspath) })),
     /** Panel: bir coinin `since` sonrasındaki seviye temasları (touches_t aralığıyla sınırlı tarama) */
     touchesOf: (symbol, since, limit = 20) => (safe(() => db.prepare('SELECT * FROM touches WHERE t >= ? AND symbol = ? ORDER BY t DESC LIMIT ?')
       .all(Number(since) || 0, String(symbol), clampLimit(limit)), 'sorgu') || []).map(rowToTouch),
@@ -465,10 +687,15 @@ function rowToStat(r) {
     setup: r.setup ?? null, setupS: r.setupS ?? null, setupPump: r.setupPump ?? null, v3S: r.v3S ?? null };
 }
 
-/** events satırı → eventLog olay biçimi */
-function rowToEvent(r) {
-  let feat = {};
-  try { feat = JSON.parse(r.data || '{}'); } catch { feat = {}; }
+/** Store dışı varsayılan çözümleyici: eski biçim (JSON nesne); dizi biçimi keyset ister → {} (store içinde store'un çözümleyicisi verilir) */
+function decodeLegacy(s) {
+  if (!s || s[0] !== '{') return {};
+  try { return JSON.parse(s); } catch { return {}; }
+}
+
+/** events satırı → eventLog olay biçimi. dec: data çözümleyici (store içi: keyset'li) */
+function rowToEvent(r, dec) {
+  const feat = (typeof dec === 'function' ? dec : decodeLegacy)(r.data);
   const out = {};
   for (const w of EVENT_WINDOWS) if (r[`low${w}`] != null) out[w] = { low: r[`low${w}`], high: r[`high${w}`], close: r[`close${w}`] };
   const outcome = r.outcome || feat.outcome || 'düştü';             // eski kayıtlar yalnız düşüştü
@@ -477,18 +704,16 @@ function rowToEvent(r) {
 }
 
 /** dips satırı → dipLog olay biçimi */
-function rowToDip(r) {
-  let feat = {};
-  try { feat = JSON.parse(r.data || '{}'); } catch { feat = {}; }
+function rowToDip(r, dec) {
+  const feat = (typeof dec === 'function' ? dec : decodeLegacy)(r.data);
   const out = {};
   for (const w of EVENT_WINDOWS) if (r[`low${w}`] != null) out[w] = { low: r[`low${w}`], high: r[`high${w}`], close: r[`close${w}`] };
   return { id: r.id, symbol: r.symbol, t: r.t, price: r.price, outcome: r.outcome, bounceT: r.bouncet, bounceMin: r.bouncemin, card: Boolean(r.card), cardGrade: r.cardgrade, feat, out };
 }
 
 /** stouches satırı → supportTouch olay biçimi (göstergeler data'dan düz alan olarak) */
-function rowToSTouch(r) {
-  let d = {};
-  try { d = JSON.parse(r.data || '{}'); } catch { d = {}; }
+function rowToSTouch(r, dec) {
+  const d = (typeof dec === 'function' ? dec : decodeLegacy)(r.data);
   return {
     ...d, id: r.id, symbol: r.symbol, t: r.t, name: r.name, kind: r.kind, value: r.value, lvTouches: r.lvtouches, card: Boolean(r.card), dip: r.dip == null ? null : Boolean(r.dip),
     rally: r.rally, rallyMin: r.rallymin, brokeMin: r.brokemin, aboveMin: r.abovemin, held: Boolean(r.held), up: r.up, dn: r.dn, c60: r.c60, wick0: r.wick0,
@@ -516,4 +741,4 @@ function pathRow(r) {
   return o;
 }
 
-module.exports = { createCardStore, PATH_COLS, PATH_MIN, TRACK_MIN, TRACK_WINDOWS, pathRow, PATH_KEEP_DAYS, DIP_KEEP_DAYS, STOUCH_KEEP_DAYS, rowToDip, rowToSTouch, rowToStat, rowToTouch, rowToEvent, WINDOWS, EVENT_WINDOWS, TOUCH_SNAPS };
+module.exports = { createCardStore, createKeysets, convertLegacy, hasLegacy, DATA_TABLES, PATH_COLS, PATH_MIN, TRACK_MIN, TRACK_WINDOWS, pathRow, PATH_KEEP_DAYS, DIP_KEEP_DAYS, STOUCH_KEEP_DAYS, rowToDip, rowToSTouch, rowToStat, rowToTouch, rowToEvent, WINDOWS, EVENT_WINDOWS, TOUCH_SNAPS };
