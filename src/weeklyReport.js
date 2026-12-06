@@ -17,7 +17,9 @@
  *              disk geri kazanılır). Gönderim başarısızsa hiçbir şey silinmez, 10 dk sonra tekrar denenir.
  *   Zaman    : son "Pazartesi 03:01 TSİ" geçmiş ve daha önce yapılmamışsa çalışır (bot o saatte kapalıysa açılınca).
  *              İlk kurulumda durum dosyası yoksa ilk rapor bir SONRAKİ Pazartesi'dir (deploy anında veri silinmez).
- *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot, attemptSlot, attempts, attemptVer }
+ *   Durum    : <veri klasörü>/weekly-state.json  { lastSlot, attemptSlot, attempts, attemptVer, purgeCutoff? }
+ *   Silinemezse: gönderim başarılıysa lastSlot yine ilerler (rapor tekrar gitmez); purgeCutoff (ms) yazılır, sonraki
+ *              tick'lerde en az 10 dk arayla silme yeniden denenir, başarıda alan silinir.
  *   Sigorta  : build başlamadan attempts+1 yazılır (çökme/OOM'da sayaç kalır); gönderim+silme sonrası sıfırlanır.
  *              Aynı slot için attempts >= 3 ise otomatik deneme durur (veri silinmez, Telegram mesajı yok).
  *              attemptVer = imaj sürümü (FLY_IMAGE_REF): sürüm değişince (yeni deploy) sayaç 0 sayılır, rapor yeniden denenir.
@@ -352,7 +354,7 @@ async function buildWeeklyInner(store, { now = Date.now(), s = {}, E = {}, cutof
 function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E = {}, logger = console, canRun = () => true, maxAttempts = 3, version = process.env.FLY_IMAGE_REF || '', build = null }) {
   const doBuild = build || (opts => buildWeekly(store, opts));
   let state = null;
-  let retryAt = 0, running = false, warned = false;
+  let retryAt = 0, running = false, warned = false, purgeRetryAt = 0;
   const load = (now = Date.now()) => {
     if (state) return state;
     try { state = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -364,9 +366,25 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
   };
   const save = () => { try { fs.writeFileSync(file, JSON.stringify(state)); } catch (err) { logger.error(`[HAFTALIK] durum yazılamadı: ${err.message}`); } };
 
+  /** purge(cutoff) → null/false ya da istisna = silinemedi (kayıt hatası botu durdurmaz) */
+  const tryPurge = cutoff => {
+    try { const r = purge(cutoff); return r !== null && r !== false; }
+    catch (err) { logger.error(`[HAFTALIK] silme hatası: ${err?.message || err}`); return false; }
+  };
+
   async function tick(now = Date.now()) {
     load(now);
     const slot = lastSlot(now);
+    // Gönderilmiş ama silinememiş kapsam: en az 10 dk arayla yeniden silmeyi dene (rapor tekrar gönderilmez)
+    if (!running && state.purgeCutoff != null && now >= purgeRetryAt && canRun()) {
+      if (tryPurge(state.purgeCutoff)) {
+        logger.log(`[HAFTALIK] bekleyen silme tamamlandı (${new Date(state.purgeCutoff).toISOString()} öncesi)`);
+        delete state.purgeCutoff; save();
+      } else {
+        purgeRetryAt = now + 10 * MIN;
+        logger.warn('[HAFTALIK] bekleyen silme yine başarısız — 10 dk sonra tekrar');
+      }
+    }
     if (running || slot <= state.lastSlot || now < retryAt) return null;
     if (!canRun()) return null;                                          // tohumlama / başka ağır rapor sürüyor: sonra tekrar
     // Yeni imaj (deploy) = düzeltilmiş kod olabilir: başka sürümde yarıda kalan denemeler sayılmaz, rapor kendiliğinden yeniden denenir
@@ -388,9 +406,13 @@ function createWeeklyJob({ store, file, send, purge, getSettings = () => ({}), E
       const caption = `📦 <b>Haftalık istatistik</b> · ${w.label}\n${w.counts.cards} kart · ${w.counts.drops} düşüş · ${w.counts.touches} seviye teması`;
       const ok = await send(w.files, caption);
       if (!ok) { rollback(); retryAt = now + 10 * MIN; logger.warn('[HAFTALIK] gönderilemedi — 10 dk sonra tekrar, veri silinmedi'); return 'fail'; }
-      purge(w.cutoff);
-      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; delete state.attemptVer; delete state.workerFail; save();
-      logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
+      const purged = tryPurge(w.cutoff);
+      state.lastSlot = slot; delete state.attemptSlot; delete state.attempts; delete state.attemptVer; delete state.workerFail;
+      if (purged) delete state.purgeCutoff;
+      else { state.purgeCutoff = Math.max(Number(state.purgeCutoff) || 0, w.cutoff); purgeRetryAt = now + 10 * MIN; }
+      save();
+      if (purged) logger.log(`[HAFTALIK] ${w.label} gönderildi (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) ve veritabanından silindi`);
+      else logger.error(`[HAFTALIK] ${w.label} gönderildi, SİLİNEMEDİ (${w.counts.cards} kart, ${w.counts.drops} düşüş, ${w.counts.touches} temas) — 10 dk arayla yeniden denenecek`);
       return 'sent';
     } catch (err) {
       if (err && err.worker) state.workerFail = { slot, ver: version, n: wf + 1 };                        // rollback'in save()'i ile birlikte yazılır
