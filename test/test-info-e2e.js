@@ -393,7 +393,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
     const nDrop = eRows.filter(r => (r.outcome ?? 'düştü') === 'düştü').length;
     assert(km.text.includes(`${nDrop} düşüş`) && km.text.includes(`Tepe adayı ${eRows.length}`), '/kacan: ' + km.text);
     assert(eRows.every(r => r.low240 == null && r.low60 != null), 'events: 60 dolu, 240 boş (takip 60 dk)');
-    if (eRows.length) assert(eRows.every(r => r.price > 0 && JSON.parse(r.data).rsi5 != null && r.low15 != null), 'events satırları');
+    if (eRows.length) assert(eRows.every(r => r.price > 0 && require(REPO + '/src/cardStore').createKeysets(() => db).decode(r.data).rsi5 != null && r.low15 != null), 'events satırları');
     const bm = tg.sent.length;
     tg.command(CHAT, USER, '/disaaktar 1');                         // üye → reddedilir
     await waitFor(() => tg.sent.slice(bm).some(m => m.text.includes('yöneticisi olmalısın')), 9000, '/disaaktar üye');
