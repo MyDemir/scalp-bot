@@ -350,7 +350,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
       }
       // Kaynak silindi, kopya yazılamadı: kopyayla (geçici klasörde) devam; kalıcı değil
       logger.error(`[GEÇMİŞ] RİSKLİ takas yarıda kaldı (${reason}): ${err.message} — cards.db yok, geçici kopya ${tmp} ile devam (yeniden başlatmada kaybolur; elle ${file}'a kopyalanmalı)`);
-      try { reopen(tmp); } catch (e2) { db = null; st = null; logger.error(`[GEÇMİŞ] geçici kopya açılamadı (${e2.message}) — kart geçmişi KAPALI`); }
+      try { if (!fs.existsSync(tmp)) throw new Error(`${tmp} yok`); reopen(tmp); } catch (e2) { db = null; st = null; logger.error(`[GEÇMİŞ] geçici kopya açılamadı (${e2.message}) — kart geçmişi KAPALI`); }
       return null;
     }
   }

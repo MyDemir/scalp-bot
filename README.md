@@ -237,7 +237,8 @@ küçültülüp `cards.db` ile takas edilir (tek seferlik; geçici klasörde ya 
 dar ama kaynak silinince sığıyorsa "RİSKLİ takas" logu ile eski dosya silinip kopya yazılır). Haftalık silmeden sonra normal
 VACUUM disk dolu yüzünden başarısız olursa aynı yol denenir. Haftalık rapor gittiği halde silme başarısız olursa rapor tekrar
 gönderilmez; log "gönderildi, SİLİNEMEDİ" der, `weekly-state.json`'a `purgeCutoff` yazılır ve silme 10 dk arayla yeniden
-denenir (başarıda alan silinir).
+denenir (başarıda alan silinir). Dönüştürmeden sonra bu sürümden ÖNCEKİ bir imaja dönülürse tepeler / dipler / destekler gösterge kolonları boş çıkar
+(eski kod dizi biçimini okuyamaz); geri dönmeden önce Fly hacim anlık görüntüsü kullanılmalı.
 - `/gecmis ETH [adet]` — coinin son kartları + sonrasında fiyat
 - `/istatistik [gün]` — kart sınıfları (dip 5/15/30/60 dk · 60 dk tepe · 60. dk) (RSI 2/3–3/3, Dirençte, hacim, seri içi, negatif tepe …) ve ⚡ uyarılar için
   "sonraki 60 dk" medyanları — backtest'teki tablonun canlı hali
