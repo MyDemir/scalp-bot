@@ -199,7 +199,13 @@ function checklist(snap, s) {
 }
 
 /**
- * Derece şartları. v4 (gradeVer 4; 02.12.2026 kullanıcı kararı, veriyle onaylı): 10 şart AYNEN (v3 şartları; hiçbiri kalkmadı).
+ * Derece v5 (gradeVer 5; 09.12.2026 kullanıcı kararı, veriyle onaylı): "bölge + tetik".
+ *   ema5 = snap.sepPct['5m'] (fiyatın 5dk EMA21'e uzaklığı %), h1 = snap.conf.h1 (1s RSI), macdTurn = 1dk ya da 3dk MACD zayıflıyor.
+ *   4 → ema5 ≥ gradeZoneEmaHi (8) VE h1 ≥ gradeZoneRsi1hHi (85) VE macdTurn
+ *   3 → ema5 ≥ gradeZoneEma (5) VE h1 ≥ gradeZoneRsi1h (80)
+ *   2 → ema5 ≥ gradeZoneEma (5) · 1 → diğer. Sayı yoksa şart sağlanmamış. Kaçak pompa v5'i kısıtlamaz; 1s RSI'nin üst sınırı yok.
+ *   Kapı (hits ≥ minTFs, yoksa 0) rsiGrade'de aynen. v4'ün 10 şartı ve g_* kayıtları kıyas için yazılmaya devam eder (dereceye girmez).
+ * v4 (gradeVer 4; 02.12.2026 kullanıcı kararı, veriyle onaylı): 10 şart AYNEN (v3 şartları; hiçbiri kalkmadı).
  *   n = sep + h1 + r15 + atr + macd + stoch + rsi3hi + rsiShort + emaBand + vwap (0–10)
  *   derece = gradeFromCount(n): n ≤ 2 → 1 · n = 3 → 2 · n = 4 → 3 · n ≥ 5 → 4 (GRADE_V4_CUTS = [3, 4, 5]).
  *   Kaçak pompa ve direnç yok tavanı v4 derecesine UYGULANMAZ (runaway bayrağı ve g_runaway kaydı sürer).
@@ -235,6 +241,21 @@ function gradeConds(snap, s) {
     rsiShort: RSI_TFS.every(tf => Number.isFinite(snap.rsi?.[tf]?.v) && snap.rsi[tf].v >= rS),
     emaBand: RSI_TFS.every(tf => { const x = snap.sepPct?.[tf]; return Number.isFinite(x) && x >= eMin && x <= eMax; }),
     vwap: Number.isFinite(snap.vwap?.pos) && snap.vwap.pos >= vS,
+    // v5 bölge + tetik (derece bunlardan çıkar)
+    ...zoneConds(snap, s),
+  };
+}
+
+/** v5 bayrakları: zone/zoneHi (5dk EMA21 uzaklığı), h1Zone/h1ZoneHi (1s RSI), macdTurn (1dk ya da 3dk MACD zayıflıyor). */
+function zoneConds(snap, s) {
+  const e5 = snap.sepPct?.['5m'], h1 = snap.conf?.h1;
+  const ge = (x, lim) => Number.isFinite(x) && x >= lim;
+  return {
+    zone: ge(e5, s.gradeZoneEma ?? 5),
+    zoneHi: ge(e5, s.gradeZoneEmaHi ?? 8),
+    h1Zone: ge(h1, s.gradeZoneRsi1h ?? 80),
+    h1ZoneHi: ge(h1, s.gradeZoneRsi1hHi ?? 85),
+    macdTurn: Boolean(snap.macd?.['1m']?.weakening || snap.macd?.['3m']?.weakening),
   };
 }
 
@@ -250,9 +271,17 @@ function gradeFromCount(n) {
   return g;
 }
 
-/** v4 derece, şart bayrakları verilmiş olarak: sağlanan 10 şartın sayısı → daire; kaçak pompa / direnç yok tavanı UYGULANMAZ. */
-function gradeFrom(snap, s, c) {
+/** v4 derece (yalnız kıyas/eski kayıt; dereceye GİRMEZ): sağlanan 10 şartın sayısı → daire. */
+function gradeV4From(c) {
   return gradeFromCount(c.sep + c.h1 + c.r15 + c.atr + c.macd + c.stoch + c.rsi3hi + c.rsiShort + c.emaBand + c.vwap);
+}
+
+/** v5 derece, bayraklar verilmiş olarak (bkz. gradeConds üstündeki belge). */
+function gradeFrom(snap, s, c) {
+  if (c.zone && c.zoneHi && c.h1ZoneHi && c.macdTurn) return 4;
+  if (c.zone && c.h1Zone) return 3;
+  if (c.zone) return 2;
+  return 1;
 }
 
 /** v2 derece (gradeV2; yeni 3 şart olmadan, yalnız kayıt/kıyas): 1 + sep+h1+r15+atr+macd+stoch+rsi3hi, kaçak pompa ve seviye tavanı. */
@@ -277,7 +306,7 @@ function gradeOldOf(snap, s) {
 /**
  * Kayıt alanları (kart ve tepe defteri): gradeOld, g_* (v2), cfg* (v2), gradeVer; ardından v3 alanları
  * (g_rsiShort, g_emaBand, g_vwap, gradeV2, cfgGradeRsiShort, cfgGradeEmaMin, cfgGradeEmaMax, cfgGradeVwapSigma).
- * gradeVer 4 (02.12.2026): grade = v4 eşlemesi (gradeFromCount); alanlar ve kolonlar aynı.
+ * gradeVer 4 (02.12.2026): grade = v4 eşlemesi (gradeFromCount). gradeVer 5 (09.12.2026): grade = bölge + tetik; alanlar ve kolonlar aynı (g_* hâlâ v4 şartları).
  */
 function gradeAudit(snap, s) {
   const c = gradeConds(snap, s);
@@ -288,7 +317,7 @@ function gradeAudit(snap, s) {
     cfgGradeRsi15m: s.gradeRsi15m ?? 85, cfgGradeAtr5Pct: s.gradeAtr5Pct ?? 1.2,
     cfgGradeMacd5m: (s.gradeMacd5m ?? true) !== false ? 1 : 0, cfgGradeStoch5m: (s.gradeStoch5m ?? true) !== false ? 1 : 0,
     cfgSepPct2: s.sepPct2 ?? 3, cfgGradeRsi3m: s.gradeRsi3m ?? 90,
-    gradeVer: 4,
+    gradeVer: 5,
     g_rsiShort: c.rsiShort ? 1 : 0, g_emaBand: c.emaBand ? 1 : 0, g_vwap: c.vwap ? 1 : 0,
     gradeV2: gradeV2Of(snap, s),
     cfgGradeRsiShort: s.gradeRsiShort ?? 90, cfgGradeEmaMin: s.gradeEmaMin ?? 6, cfgGradeEmaMax: s.gradeEmaMax ?? 10,
@@ -297,8 +326,8 @@ function gradeAudit(snap, s) {
 }
 
 /**
- * RSI şartından bağımsız derece (1–4), v4: sağlanan 10 şartın sayısı → daire (gradeFromCount).
- * Kaçak pompa ve direnç yok tavanı artık uygulanmaz (02.12.2026 kullanıcı kararı); bunlar yalnız gradeV2 / gradeOld'da sürer.
+ * RSI şartından bağımsız derece (1–4), v5: bölge + tetik (bkz. gradeConds belgesi).
+ * Kaçak pompa ve direnç yok tavanı uygulanmaz; bunlar yalnız gradeV2 / gradeOld'da sürer.
  */
 function gradeOf(snap, s) {
   return gradeFrom(snap, s, gradeConds(snap, s));
@@ -606,6 +635,7 @@ function evaluate(series, s, ctx = {}, force = false) {
   }
 
   snap.macd = {
+    '1m': macdState(series, '1m'),   // derece v5 macdTurn (anlık hesap; kalıcı dizi yok, kayıt/yenilik/kart metnine girmez)
     '3m': macdState(series, '3m'),
     '5m': macdState(series, '5m'),
     '15m': macdState(series, '15m'),
@@ -1042,4 +1072,4 @@ function movePct(prevClose, prevT, c) {
   return base > 0 ? (c.c - base) / base * 100 : null;
 }
 
-module.exports = { seriesLevelCheck, v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };
+module.exports = { seriesLevelCheck, v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeV4From, zoneConds, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };

@@ -251,7 +251,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 30 ayar (derece v3: 🏅 Derece 14 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 34 ayar (derece v5: 🏅 Derece 18 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -261,9 +261,9 @@ const results = []; const ok = s => results.push('✅ ' + s);
       await waitFor(() => tg.edits.length > n0, 3000, 'bölüm ' + id);
       const bt = tg.edits.at(-1).reply_markup.inline_keyboard.flat().filter(b => /^[et]:/.test(b.callback_data));
       nBtn += bt.length;
-      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'], 'derece menüsü (gradeRunawayMax v4 ile çıktı)');
+      if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['gradeZoneEma', 'gradeZoneEmaHi', 'gradeZoneRsi1h', 'gradeZoneRsi1hHi', 'sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'], 'derece menüsü (v5 bölge + tetik anahtarları başta; gradeRunawayMax v4 ile çıktı)');
     }
-    assert.strictEqual(nBtn, 30, 'menüde 30 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 34, 'menüde 34 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
@@ -317,7 +317,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.find(m => m.text && m.text.includes('Anlık durum')).method === 'sendPhoto', '/coin grafikli');
   await waitFor(() => tg.sent.some(m => m.text && m.text.includes('PUMPUSDT kart şartları')), 3000, '/coin kart şartları');
   { const ci = tg.sent.findIndex(m => m.text && m.text.includes('Anlık durum')), di = tg.sent.findIndex(m => m.text && m.text.includes('PUMPUSDT kart şartları'));
-    assert(di > ci && ci >= 0, 'kart şartları mesajı kartın ARDINDAN geldi'); assert(/Şu an: |Şartlar sağlanıyor/.test(tg.sent[di].text) && /Derece v4/.test(tg.sent[di].text)); }
+    assert(di > ci && ci >= 0, 'kart şartları mesajı kartın ARDINDAN geldi'); assert(/Şu an: |Şartlar sağlanıyor/.test(tg.sent[di].text) && /Derece v5/.test(tg.sent[di].text)); }
   // izlenmeyen coin: hacim bilgisi
   { const k = tg.sent.length; tg.command(CHAT, USER, '/coin lowusdt');
     await waitFor(() => tg.sent.length > k, 3000, '/coin izlenmeyen');
