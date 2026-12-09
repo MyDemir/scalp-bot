@@ -123,10 +123,34 @@ function gradeFlags(c) {
   if (!c || !defs.some(([k]) => k in c)) return [];
   return defs.filter(([k]) => k in c).map(([k, label]) => ({ key: k, label: label(c), ok: Number(c[k]) === 1 || c[k] === true }));
 }
+/** 3dk MACD zayıflıyor mu? Kart: macd3m metni; tepe: macd_3m ('zayıf'|'güçlü'|'↓ kesişim'|'↑ kesişim'). Belirsizse null (çip gösterilmez). */
+function macd3Weak(c) {
+  const t = c?.macd3m ?? c?.macd_3m;
+  if (typeof t !== 'string') return null;
+  if (t === 'zayıf' || t.startsWith('↓') || t.startsWith('histogram daral') || t.startsWith('negatif')) return true;
+  if (t === 'güçlü' || t.startsWith('↑') || t === 'pozitif, güçleniyor') return false;
+  return null;
+}
+/** Derece v5 (gradeVer ≥ 5) şart çipleri: kayıttaki sep5, rsi1h, 3dk MACD'den türetilir; kayıtta olmayan çip yok. 1dk MACD kayıtta yok. */
+function gradeV5Flags(c) {
+  const out = [];
+  const e = isNum(c?.sep5) ? Number(c.sep5) : null, h = isNum(c?.rsi1h) ? Number(c.rsi1h) : null;
+  if (e != null) { out.push({ key: 'zone', label: '5dk EMA21 ≥ %5', ok: e >= 5 }); out.push({ key: 'zoneHi', label: '5dk EMA21 ≥ %8', ok: e >= 8 }); }
+  if (h != null) { out.push({ key: 'h1Zone', label: '1s RSI ≥ 80', ok: h >= 80 }); out.push({ key: 'h1ZoneHi', label: '1s RSI ≥ 85', ok: h >= 85 }); }
+  const w = macd3Weak(c);
+  if (w != null) out.push({ key: 'macd3', label: '3dk MACD zayıf', ok: w, title: '1dk MACD kayıtta yok' });
+  return out;
+}
+const chipHtml = (f, dim) => `<span class="flag ${f.ok ? 'on' : 'off'}${dim ? ' dim' : ''}" title="${escapeHtml(f.title ? (f.ok ? 'sağlandı' : 'sağlanmadı') + ' · ' + f.title : f.ok ? 'sağlandı' : 'sağlanmadı')}">${f.ok ? '✓' : '·'} ${escapeHtml(f.label)}</span>`;
 function gradeFlagsHtml(c) {
   const flags = gradeFlags(c);
-  if (!flags.length) return '';
-  const chips = flags.map(f => `<span class="flag ${f.ok ? 'on' : 'off'}" title="${f.ok ? 'sağlandı' : 'sağlanmadı'}">${f.ok ? '✓' : '·'} ${escapeHtml(f.label)}</span>`).join('');
+  const v5 = isNum(c?.gradeVer) && Number(c.gradeVer) >= 5 ? gradeV5Flags(c) : [];
+  if (!flags.length && !v5.length) return '';
+  let chips;
+  if (v5.length) {
+    chips = v5.map(f => chipHtml(f, false)).join('')
+      + (flags.length ? `<span class="muted small" title="v4'ün kayıt şartları; v5 derecesine girmez">v4 şartları (kayıt, dereceye girmez):</span>` + flags.map(f => chipHtml(f, true)).join('') : '');
+  } else chips = flags.map(f => chipHtml(f, false)).join('');
   const run = Number(c.g_runaway) !== 1 ? ''
     : isNum(c.gradeVer) && Number(c.gradeVer) >= 4
       ? '<span class="flag warn" title="1s ya da 4s RSI kaçak pompa sınırında (v4: derece tavanı yok)">Kaçak pompa</span>'
@@ -1404,7 +1428,7 @@ if (typeof document !== 'undefined') {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    escapeHtml, tgHtml, fmtPct, fmtPx, fmtTime, fmtClock, fmtFwd, circles, gradeFlags, renderCard, touchLabel, renderTouchRow,
+    escapeHtml, tgHtml, gradeV5Flags, fmtPct, fmtPx, fmtTime, fmtClock, fmtFwd, circles, gradeFlags, renderCard, touchLabel, renderTouchRow,
     outcomeLabel, renderEventRow, renderEventDetail, pathSvg, coverageText, renderBots, renderSettings, renderHealth, renderTelegram,
     renderDispatches, renderLogLine, kpiHtml, flowBadge, renderFlowRow, webhookExample, visibleSections, EMPTY_NOTE, INTERVALS,
     coinLink, renderOtherCard, cardTypes, CARD_TYPES, flowDetailHtml, renderOpenTrack, renderSeriesItem, renderMoveItem, renderWatch,
