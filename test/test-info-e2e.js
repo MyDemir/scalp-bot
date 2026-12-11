@@ -206,6 +206,8 @@ const results = []; const ok = s => results.push('✅ ' + s);
   tg.edits.length = 0; tg.answers.length = 0;
   assert(tg.myCommands.length === 2 && tg.myCommands[0].scope.type === 'chat' && String(tg.myCommands[0].scope.chat_id) === CHAT && tg.myCommands[1].scope.type === 'default', 'komut menüsü iki kapsamda kaydedilmeli');
   const cmdNames = tg.myCommands[0].commands.map(c => c.command);
+  const privMenu = tg.myCommands.find(b => b.scope && b.scope.type === 'default');
+  assert(privMenu && privMenu.commands.map(c => c.command).join(',') === 'benkimim', 'özel sohbet menüsü yalnız /benkimim: ' + JSON.stringify(privMenu && privMenu.commands));
   assert(cmdNames[0] === 'ayarlar' && cmdNames.includes('coin') && cmdNames.includes('konu') && tg.myCommands[0].commands.every(c => /^[a-z0-9_]{1,32}$/.test(c.command) && c.description.length <= 256));
   ok(`"/" komut menüsü Telegram'a kaydedildi (${cmdNames.length} komut: ${cmdNames.join(', ')})`);
   ok('/ayarlar — bölümlü ana sayfa geldi; üye bölüm sayfasını açabildi (yalnız görüntüleme)');

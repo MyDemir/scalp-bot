@@ -449,7 +449,7 @@ geçmişi, yanda son 7 günün etiket güncellemeleri. Taker alış "piyasa emri
 | `/konu [ad]` · `/konu sil ad` | liste herkes, bağlama yönetici | konulu grupta yönlendirme |
 | `/durum` · `/yardim` · `/benkimim` · `/adminyenile` (yönetici) | herkes | `/durum`: izlenen/hazır coin, **geride kalan coinler** (son 3 dk'da 1m mumu gelmeyen), son 5 dk'da işlenen mum sayısı, **gecikme** (mum kapanışı → bot işledi; ort / en fazla, Binance ve yerel kısım ayrı) ve işlem yükü. Heartbeat ayrıca CPU %, steal % (paylaşımlı CPU kotası) ve event loop gecikmesini yazar. Gecikme 20 sn'yi aşarsa ya da geride coin varsa `fly logs`'ta `[UYARI]` |
 
-Yönetici: `TELEGRAM_ADMIN_IDS` (virgüllü kullanıcı ID'leri; `/benkimim` ile öğrenilir) tanımlıysa o liste,
+Yönetici: `TELEGRAM_ADMIN_IDS` (virgüllü kullanıcı ID'leri; `/benkimim` ile öğrenilir, botla özel sohbette de çalışır; özel sohbetin menüsünde yalnız `/benkimim` görünür) tanımlıysa o liste,
 değilse **grubun yöneticileri**. Ayarlar `/data/info-settings.json`'a yazılır → deploy sonrası korunur.
 Varsayılanlar `src/config.js` → `info` bölümünde.
 
