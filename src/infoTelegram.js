@@ -608,6 +608,8 @@ ${mv.join('\n')}` : ''}`.slice(0, 4000);
     ['sustur', 'Susturulanlar · coini sustur: /sustur ETH 30 · aç: /sustur ETH 0'],
     ['ayar', 'Tek ayarı yazarak değiştir · örn. /ayar rsiMin 90'],
     ['konu', 'Konulu grupta yönlendirme · konunun içinde /konu kart'],
+    ['benkimim', 'Telegram kullanıcı ID\'n (TELEGRAM_ADMIN_IDS için)'],
+    ['adminyenile', '(yönetici) Telegram yönetici listesini canlı yenile'],
   ].filter(([c]) => commands[c]).map(([command, description]) => ({ command, description }));
   if (telegram.publishCommands) telegram.publishCommands(MENU).catch(() => {});
   telegram.onCallback(onCallback);

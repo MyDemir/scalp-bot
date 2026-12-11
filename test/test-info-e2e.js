@@ -301,9 +301,9 @@ const results = []; const ok = s => results.push('✅ ' + s);
     const has = (txt, re) => r.filter(x => re.test(x)).length;
     assert(r.length >= 7 && r.every(x => !/Bilinmeyen komut/i.test(x)), 'hepsi yanıt verdi: ' + r.map(x => x.slice(0, 40)).join(' | '));
     assert.strictEqual(norm(r[0]), norm(r[1]), '/tepe = /kacan'); assert.strictEqual(norm(r[2]), norm(r[3]), '/tepe teyit = /teyit');
-    assert.strictEqual(cmdNames.length, 16, 'MENU 16 komut: ' + cmdNames.join(','));
-    assert(!cmdNames.some(c => ['ac', 'sessiz', 'kacan', 'teyit', 'adminyenile', 'benkimim'].includes(c)) && cmdNames.includes('tepe'));
-    ok('/sustur (liste · sustur · 0 = aç), /tepe = /kacan, /tepe teyit = /teyit; eski komutlar gizli alias; MENU 16 komut');
+    assert.strictEqual(cmdNames.length, 18, 'MENU 18 komut: ' + cmdNames.join(','));
+    assert(!cmdNames.some(c => ['ac', 'sessiz', 'kacan', 'teyit'].includes(c)) && ['tepe', 'benkimim', 'adminyenile'].every(c => cmdNames.includes(c)));
+    ok('/sustur (liste · sustur · 0 = aç), /tepe = /kacan, /tepe teyit = /teyit; eski komutlar gizli alias; MENU 18 komut (benkimim, adminyenile menüde)');
   }
 
   tg.click(CHAT, USER, 'o:PUMPUSDT');
