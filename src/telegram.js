@@ -366,15 +366,19 @@ function takeStats() {
 let commands = {};
 function setCommands(table) { commands = { ...table }; }
 
+/** Özel sohbette çalışan menü komutları (handleUpdate özel dalı yalnız /start ve /benkimim'i işler) */
+const PRIVATE_MENU = new Set(['benkimim']);
+
 /**
  * Komut menüsünü Telegram'a kaydeder: sohbette "/" yazınca ya da Menü butonuna basınca açıklamalarıyla listelenir.
- * Hem hedef grup (chat kapsamı) hem özel sohbet (varsayılan kapsam) için. Hata botu durdurmaz.
+ * Hedef grup (chat kapsamı) tüm listeyi, özel sohbet (varsayılan kapsam) yalnız PRIVATE_MENU'yü görür. Hata botu durdurmaz.
  * @param {{command:string, description:string}[]} list
  */
 async function publishCommands(list) {
   const commandsList = list.map(c => ({ command: c.command, description: c.description.slice(0, 256) }));
-  for (const scope of [{ type: 'chat', chat_id: CHAT_ID }, { type: 'default' }]) {
-    try { await api('setMyCommands', { commands: commandsList, scope }); }
+  const privateList = commandsList.filter(c => PRIVATE_MENU.has(c.command));
+  for (const [scope, commands] of [[{ type: 'chat', chat_id: CHAT_ID }, commandsList], [{ type: 'default' }, privateList]]) {
+    try { await api('setMyCommands', { commands, scope }); }
     catch (err) { console.warn(`[TELEGRAM] komut menüsü kaydedilemedi (${scope.type}): ${err.message}`); return false; }
   }
   console.log(`[TELEGRAM] komut menüsü kaydedildi (${commandsList.length} komut)`);
