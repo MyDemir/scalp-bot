@@ -690,14 +690,15 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   ok('v3 kurulum puanı: 5 şart tek tek + sınır + null + deterministik; CANDS "v3 S≥4"');
 }
 
-// ── Eski info-settings.json: silinen anahtarlar (gradeBy, grade2/3/4Min, sepATR) yok sayılır, diğerleri okunur; yeni menü 34 ayar (derece v5: 🏅 Derece 17 ayar) ──
+// ── Eski info-settings.json: silinen anahtarlar (gradeBy, grade2/3/4Min, sepATR) yok sayılır, diğerleri okunur; yeni menü 35 ayar (🌐 tradfiMinVolumeM dahil) (derece v5: 🏅 Derece 17 ayar) ──
 { const f = require('path').join(require('os').tmpdir(), `old-info-settings-${process.pid}.json`);
   fs.writeFileSync(f, JSON.stringify({ values: { gradeBy: 'liste', grade2Min: 4, grade3Min: 6, grade4Min: 8, sepATR: 1, rsiMin: 91, flowK: 7 } }));
   const st = createSettings({ file: f }); st.load(); const v = st.get();
   assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
   assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
-  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 34, 'menüde 34 ayar'); fs.unlinkSync(f);
-  ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 34 ayar'); }
+  assert.strictEqual(v.tradfiMinVolumeM, 0.5, 'eski dosyada olmayan tradfiMinVolumeM varsayılanı (0.5) alır');
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 35, 'menüde 35 ayar'); fs.unlinkSync(f);
+  ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 35 ayar'); }
 
 // ── Seri direnç istisnası (03.12.2026): seride derece ≤ en yüksek olsa da yeni dirence dayanma ──
 { const { gen, agg } = require('./gen'); const D = 1440, start = Date.UTC(2026, 0, 1), days = 42;

@@ -5,13 +5,18 @@ const { USDMClient } = require('binance');
 const { createStreamClient } = require('./streamClient');
 const { oiChange1h } = require('./marketData');
 
+// İstek başına zaman aşımı. Kütüphane varsayılanı 5 dk (axios timeout 300000): Binance yanıt vermeyince her istek
+// 3 tekrarla ~15 dk asılı kalıyor, boşluk doldurma ve kuyruk birikiyordu (05.12.2026 canlı: ardından OOM).
+// Gidiş-dönüş ≈ 0,35 sn; 20 sn bol pay. Bekleme sırası (limited) zaman aşımına dahil değil.
+const REST_TIMEOUT_MS = Math.max(1000, Number(process.env.BINANCE_REST_TIMEOUT_MS) || 20_000);
+
 // REST istemcisi — kullanılan uç noktaların hepsi public (key gerektirmez)
 const restClient = new USDMClient({
   api_key:    process.env.BINANCE_API_KEY,
   api_secret: process.env.BINANCE_API_SECRET,
   // Yalnızca test için (yerel sahte sunucu). Üretimde tanımlanmaz → Binance'in varsayılan adresi.
   ...(process.env.BINANCE_REST_BASE_URL ? { baseUrl: process.env.BINANCE_REST_BASE_URL } : {}),
-});
+}, { timeout: REST_TIMEOUT_MS });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -215,7 +220,7 @@ async function getTradableSymbols(excludeBaseAssets = [], { tradfi = false } = {
  *  - Binance listeden çıkmış (DELISTED) sembolleri exchangeInfo'da genelde vermez: onlar adaya girmez (bkz. LIMITS).
  * @returns {Promise<{symbols:string[], stats:{candidates:number, eligible:number, failed:number, requests:number}}>}
  */
-async function getPeriodLiquidSymbols({ minVolume24hUSDT, maxCoins = 0, excludeBaseAssets = [], tradfi = false, start }) {
+async function getPeriodLiquidSymbols({ minVolume24hUSDT, minVolumeTradfiUSDT, maxCoins = 0, excludeBaseAssets = [], tradfi = false, start }) {
   if (!Number.isFinite(start)) throw new Error('getPeriodLiquidSymbols: start (ms) gerekli');
   const info = await fetchExchangeInfo();
   const exclude = new Set(excludeBaseAssets.map(s => String(s).toUpperCase()));
@@ -231,7 +236,8 @@ async function getPeriodLiquidSymbols({ minVolume24hUSDT, maxCoins = 0, excludeB
       const r = Array.isArray(rows) ? rows[0] : null;
       if (!r || Number(r[0]) !== start - DAY_MS) continue;       // o gün mum yok → hacim bilinmiyor, seçilmez
       const qv = parseFloat(r[7]);
-      if (Number.isFinite(qv) && qv >= minVolume24hUSDT) vols.push([s.symbol, qv]);
+      const minV = isTradfiInfo(s) && Number.isFinite(minVolumeTradfiUSDT) ? minVolumeTradfiUSDT : minVolume24hUSDT;
+      if (Number.isFinite(qv) && qv >= minV) vols.push([s.symbol, qv]);
     } catch (err) {
       failed++;
       console.warn(`[evren] ${s.symbol}: dönem öncesi hacim alınamadı — ${err?.message || err}`);
@@ -316,6 +322,7 @@ function takeWsStats() {
 module.exports = {
   getPeriodLiquidSymbols,
   restClient,
+  REST_TIMEOUT_MS,
   call,
   restBacklogMs,
   withRetry,

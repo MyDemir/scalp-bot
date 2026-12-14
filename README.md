@@ -442,9 +442,9 @@ geçmişi, yanda son 7 günün etiket güncellemeleri. Taker alış "piyasa emri
 ### Telegram komutları
 | Komut | Kim | |
 |---|---|---|
-| `/ayarlar` | herkes görür, yöneticiler değiştirir (Grafik RSI herkese açık) | ana sayfa: 5 bölüm + özet değerler (📊 Kart · 🎯 Direnç · 🏅 Derece · 🖼 Grafik · 🌐 İzlenen coinler; toplam 34 ayar) → bölüm: her ayar bir buton (aç-kapa ayarları tek dokunuşla) → sayısal ayar: kendi sayfasında −5/−1/+1/+5 adım ve ↺ Varsayılan · ana sayfada **↺ Tümünü varsayılana döndür**, bölümde **↺ Bu bölümü varsayılana döndür** (değişen ayarları listeleyip onay ister). Menüde olmayan ayarlar (hacimli mum, akış, Ichimoku, RSI periyodu …) silinmedi: `/ayar liste` ile görünür, `/ayar anahtar değer` ile değişir |
+| `/ayarlar` | herkes görür, yöneticiler değiştirir (Grafik RSI herkese açık) | ana sayfa: 5 bölüm + özet değerler (📊 Kart · 🎯 Direnç · 🏅 Derece · 🖼 Grafik · 🌐 İzlenen coinler; toplam 35 ayar) → bölüm: her ayar bir buton (aç-kapa ayarları tek dokunuşla) → sayısal ayar: kendi sayfasında −5/−1/+1/+5 adım ve ↺ Varsayılan · ana sayfada **↺ Tümünü varsayılana döndür**, bölümde **↺ Bu bölümü varsayılana döndür** (değişen ayarları listeleyip onay ister). Menüde olmayan ayarlar (hacimli mum, akış, Ichimoku, RSI periyodu …) silinmedi: `/ayar liste` ile görünür, `/ayar anahtar değer` ile değişir |
 | `/ayar anahtar değer` · `/ayar liste` · `/ayar sifirla` | yönetici | ör. `/ayar rsiMin 95`, `/ayar chartFib kapat`; `/ayar` (argümansız) ya da `/ayar liste` menüdekiler dahil tüm anahtarları, kısa adı ve güncel değeri yazar (yalnız okuma); `sifirla` tüm ayarları varsayılana döndürür ve kaç ayarın değiştiğini yazar |
-| `/coin ETH` | herkes | coinin anlık durumu (şart aranmadan; 15dk/1s/4s/1g RSI'lerden 90 üstü olanlar varsa "⚠️ Aşırı alım" satırı) + ikinci mesaj "🔎 kart şartları": RSI/direnç/ayrışma şartları, kart neden gelmeyebilir (susturma, seri kuralı, yeni bilgi yok, sonraki 3m/5m/15m kapanış saatleri), derece v5 şartları (bölge + tetik; v4'ün 10 şartı altta kayıt olarak) ve son kart. Yalnız okur; izlenmeyen coinde 24s hacim ve `minVolumeM` yazar (/coin başına +1 mesaj) |
+| `/coin ETH` | herkes | coinin anlık durumu (şart aranmadan; 15dk/1s/4s/1g RSI'lerden 90 üstü olanlar varsa "⚠️ Aşırı alım" satırı) + ikinci mesaj "🔎 kart şartları": RSI/direnç/ayrışma şartları, kart neden gelmeyebilir (susturma, seri kuralı, yeni bilgi yok, sonraki 3m/5m/15m kapanış saatleri), derece v5 şartları (bölge + tetik; v4'ün 10 şartı altta kayıt olarak) ve son kart. Yalnız okur; izlenmeyen coinde 24s hacim ve `minVolumeM` (hisse/emtiada `tradfiMinVolumeM`) yazar (/coin başına +1 mesaj) |
 | `/sustur [ETH [dk]]` | liste herkes, sustur/aç yönetici | argümansız: susturulanlar listesi · `/sustur ETH 30`: sustur (varsayılan 60 dk) · `/sustur ETH 0`: susturmayı aç. Eski `/ac` ve `/sessiz` çalışır, menüde ve `/yardim`'da görünmez |
 | `/takip [ETH]` | liste herkes, ekle-çıkar yönetici | takipteki coinlerin kartları her zaman sesli |
 | `/gecmis ETH [adet]` · `/istatistik [gün]` | herkes | kart geçmişi ve sınıf istatistiği |
@@ -463,7 +463,9 @@ Varsayılanlar `src/config.js` → `info` bölümünde.
 
 **🌐 Hisse / emtia (kripto dışı) — `tradfi`, varsayılan kapalı.** Binance'in kripto dışı vadelileri (hisse, ETF,
 altın/gümüş, döviz; exchangeInfo'da `contractType: TRADIFI_PERPETUAL`) yalnız bu ayar açıkken evrene girer
-(24s hacim şartı onlara da uygulanır). `/ayarlar → 🌐 İzlenen coinler → Hisse/emtia` ya da `/ayar tradfi aç` / `kapat`;
+(hisse hacimleri kriptoya göre çok düşük olduğu için onlara **ayrı 24s hacim eşiği** uygulanır: `tradfiMinVolumeM`, varsayılan
+0.5 M $; `minVolumeM` yalnız kripto coinlere uygulanır). `/ayarlar → 🌐 İzlenen coinler → Hisse/emtia` ya da `/ayar tradfi aç` / `kapat`;
+eşik: `/ayarlar → 🌐 İzlenen coinler → Hisse hacim M$` ya da `/ayar tradfiMinVolumeM 0.3` (ondalık olur);
 değişiklik beklemeden uygulanır (kapatınca abonelikleri bırakılır). Kendi piyasası kapalıyken mum gelmeyebileceği için
 bu semboller `/durum`'daki "geride" uyarısına sayılmaz; `/durum` açıkken kaç tanesinin izlendiğini gösterir.
 
@@ -501,7 +503,7 @@ o kısımda OI alanları boştur. Ek istek (coin başına): funding `⌈(gün + 
 backtest funding'i canlıya göre bir dönem geriden gelir (look-ahead'i önlemek için bilinçli). Funding aralığı değişen coinde
 değişimden sonraki ilk dönemde `minToFunding` sapabilir.
 **Evren seçimi** (`--symbol` verilmezse): dönem başından önceki 24 saatin (UTC günü) USDT hacmi, `--min-volume` (varsayılan
-`minVolumeM`) ve `--max-coins` aynı anlamla uygulanır; bugünkü 24s hacim kullanılmaz. Aday: exchangeInfo'daki USDT perpetual'lar
+`minVolumeM`) ve `--max-coins` aynı anlamla uygulanır; `tradfi` açıksa hisse/emtia için `tradfiMinVolumeM` kullanılır; bugünkü 24s hacim kullanılmaz. Aday: exchangeInfo'daki USDT perpetual'lar
 (`TRADING` ve kapanış sürecindeki `SETTLING`); `deliveryDate` dönem başından önceyse (zaten kapanmış) ve `onboardDate` dönem
 başından 1 günden yakınsa (dönem başında listelenmemiş ya da önceki gün tam 24 saat yok; look-ahead olmasın diye) elenir.
 Hacim, aday başına dönem başından önceki 1d mumun `quoteVolume`'u (1 istek, weight 1); ön süzgeç yok, yanlılık yok.
@@ -708,7 +710,7 @@ def report_to_hub(error_msg=None):
 * **Deterministik Docker Derlemesi:** `package-lock.json` ile `COPY package*.json ./` ve `npm ci` kullanılır.
 * **Panel API Güvenliği:** Tüm `/api/*` uçları Telegram OTP oturumu ister; kullanıcının grupta hâlâ yönetici olduğu 5 dakikada bir canlı doğrulanır (çıkarılan yöneticinin oturumu iptal edilir), panel salt okunurdur, farklı kaynaktan gelen yazma istekleri (CSRF) reddedilir, oturum yalnız HttpOnly çerezdedir (ayrıntı: "Web Paneli Güvenliği"). Harici bot alanları tür/uzunluk sınırıyla saklanır ve panelde HTML kaçışıyla gösterilir.
 * **Sert Kuyruk Sınırı:** Telegram 429 sonrası yeniden deneme de `TELEGRAM_MAX_QUEUE_LEN` sınırını aşamaz.
-* **Kontrollü Backfill:** Tohumlama (`SEED_CONCURRENCY`, varsayılan 4) ve boşluk doldurma (`GAP_FILL_CONCURRENCY`, varsayılan 8, en fazla 16) sınırlı paralellikle, REST weight bütçesi (`BINANCE_REST_WEIGHT_PER_MIN`) içinde çalışır. Her coin için doldurma sonrası eksik 1m mum ve son mum yaşı kontrol edilir; delik ya da eski veri kalırsa coin sinyalleri durdurulup kurtarma kuyruğuna alınır.
+* **Kontrollü Backfill:** Tohumlama (`SEED_CONCURRENCY`, varsayılan 4) ve boşluk doldurma (`GAP_FILL_CONCURRENCY`, varsayılan 8, en fazla 16) sınırlı paralellikle, REST weight bütçesi (`BINANCE_REST_WEIGHT_PER_MIN`) içinde çalışır. Her coin için doldurma sonrası eksik 1m mum ve son mum yaşı kontrol edilir; delik ya da eski veri kalırsa coin sinyalleri durdurulup kurtarma kuyruğuna alınır. Her Binance REST isteği en fazla `BINANCE_REST_TIMEOUT_MS` (varsayılan 20 sn) bekler; kütüphanenin 5 dakikalık varsayılanı Binance yanıt vermediğinde boşluk doldurmayı ~15 dk kilitliyordu (05.12.2026). Zaman aşımı geçici hata sayılır, 2/4/8 sn arayla 3 kez tekrar denenir.
 * **Otomatik Test Paketi:** 30'dan fazla test (`npm test`) ve GitHub Actions CI iş akışı (`.github/workflows/test.yml`).
 
 ---

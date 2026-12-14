@@ -98,6 +98,7 @@ module.exports = {
 
     minVolumeM:    3,
     tradfi:        false, // kripto dışı kontratlar (hisse · ETF · emtia · döviz — Binance TRADIFI_PERPETUAL) izlensin mi
+    tradfiMinVolumeM: 0.5, // kripto dışı kontratlar için ayrı 24s hacim eşiği (milyon $); minVolumeM yalnız kriptoya uygulanır
     moveAlertPct:  2,
     cardSound:     true,
     chart:         true,   // RSI kartları ve /coin

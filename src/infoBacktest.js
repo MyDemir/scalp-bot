@@ -358,7 +358,7 @@ async function main() {
     const minVol = Number(a['min-volume'] ?? s.minVolumeM * 1e6);
     const { getPeriodLiquidSymbols } = require('./binanceClient');
     // dönem başından önceki 24 saatin hacmi (bugünkü değil): aday başına 1 istek (weight 1)
-    const r = await getPeriodLiquidSymbols({ minVolume24hUSDT: minVol, maxCoins: Number(a['max-coins'] ?? 0), excludeBaseAssets: cfg.autoFilter.excludeBaseAssets, tradfi: Boolean(s.tradfi), start });
+    const r = await getPeriodLiquidSymbols({ minVolume24hUSDT: minVol, minVolumeTradfiUSDT: Number(s.tradfiMinVolumeM ?? s.minVolumeM) * 1e6, maxCoins: Number(a['max-coins'] ?? 0), excludeBaseAssets: cfg.autoFilter.excludeBaseAssets, tradfi: Boolean(s.tradfi), start });
     symbols = r.symbols;
     universe = `dönem öncesi 24s hacim ≥ ${(minVol / 1e6).toLocaleString()}M $${a['max-coins'] ? `, en likit ${a['max-coins']}` : ''}`;
     console.log(`Evren seçimi: ${r.stats.candidates} aday, ${r.stats.eligible} uygun (dönem başında listeli), ${r.stats.requests} REST isteği${r.stats.failed ? `, ${r.stats.failed} coin hacim alınamadığı için dışarıda` : ''}`);

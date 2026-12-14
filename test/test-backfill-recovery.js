@@ -30,6 +30,12 @@ function rawCandles(startT, count) {
 }
 
 async function main() {
+  // REST zaman aşımı: kütüphane varsayılanı 5 dk; asılı istek boşluk doldurmayı ~15 dk kilitliyordu (05.12.2026)
+  const reqTimeout = binance.restClient.globalRequestOptions?.timeout;
+  assert.strictEqual(reqTimeout, binance.REST_TIMEOUT_MS, 'REST istemcisi zaman aşımı ayarı uygulanmalı');
+  assert(reqTimeout > 0 && reqTimeout <= 60_000, `REST zaman aşımı en fazla 60 sn olmalı (şu an ${reqTimeout} ms)`);
+  console.log(`PASS: REST request timeout ${reqTimeout} ms (library default 300000)`);
+
   const originalFetch = binance.fetchKlines;
   const symbols = Array.from({ length: 12 }, (_, i) => `GAPTEST${i}USDT`);
   const now = Math.floor(Date.now() / MIN) * MIN;

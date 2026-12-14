@@ -281,7 +281,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 34 ayar (derece v5: 🏅 Derece 18 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 35 ayar (🌐 hisse hacim eşiği dahil; derece v5: 🏅 Derece 18 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -293,7 +293,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
       nBtn += bt.length;
       if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['gradeZoneEma', 'gradeZoneEmaHi', 'gradeZoneRsi1h', 'gradeZoneRsi1hHi', 'sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'], 'derece menüsü (v5 bölge + tetik anahtarları başta; gradeRunawayMax v4 ile çıktı)');
     }
-    assert.strictEqual(nBtn, 34, 'menüde 34 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 35, 'menüde 35 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
@@ -382,11 +382,22 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(!bot.series.has('TSLAUSDT'), 'kripto dışı varsayılan izlenmemeli');
   bot.settings.set('tradfi', true);
   await waitFor(() => bot.series.has('TSLAUSDT') && bot.series.get('TSLAUSDT').ready() && ws.conns[0].subs.has('tslausdt@kline_1m'), 5000, 'tradfi açık');
-  assert(/hisse\/emtia açık \(1 izleniyor\)/.test(bot.statusText()), bot.statusText());
+  assert(/hisse\/emtia açık \(≥ 0\.5M \$, 1 izleniyor\)/.test(bot.statusText()), bot.statusText());
+  // ayrı hisse hacim eşiği: TSLA 1 M$ < minVolumeM 3 ama ≥ tradfiMinVolumeM 0.5 → kalır; LOW (kripto, 1 M$) girmez
+  market.TSLAUSDT.vol = 1e6;
+  await bot.refreshUniverse();
+  assert(bot.series.has('TSLAUSDT') && !bot.series.has('LOWUSDT'), 'hisse ayrı eşikle kalmalı, kripto minVolumeM ile elenmeli');
+  bot.settings.set('tradfiMinVolumeM', '2');
+  await waitFor(() => !bot.series.has('TSLAUSDT'), 5000, 'hisse eşiği yükseldi');
+  assert(bot.series.has('NEWUSDT') && bot.series.has('PUMPUSDT') && !bot.series.has('LOWUSDT'), 'kripto evreni hisse eşiğinden etkilenmemeli');
+  bot.settings.set('tradfiMinVolumeM', '0,3');
+  assert.strictEqual(bot.settings.get().tradfiMinVolumeM, 0.3, 'ondalık eşik kabul edilmeli');
+  await waitFor(() => bot.series.has('TSLAUSDT'), 5000, 'hisse eşiği düştü');
+  bot.settings.set('tradfiMinVolumeM', String(bot.settings.defaults().tradfiMinVolumeM));
   bot.settings.set('tradfi', false);
   await waitFor(() => !bot.series.has('TSLAUSDT') && !ws.conns[0].subs.has('tslausdt@kline_1m'), 5000, 'tradfi kapalı');
   assert(bot.series.has('NEWUSDT') && bot.series.has('PUMPUSDT'), 'kripto coinler etkilenmemeli');
-  ok('🌐 Hisse/emtia ayarı — açınca TSLA (TRADIFI_PERPETUAL) evrene girdi, kapatınca çıktı; kripto coinler etkilenmedi');
+  ok('🌐 Hisse/emtia ayarı — açınca TSLA (TRADIFI_PERPETUAL) evrene girdi, ayrı tradfiMinVolumeM eşiğiyle kaldı/çıktı, kapatınca çıktı; kripto coinler etkilenmedi');
 
   // ── Kart geçmişi ──
   const st = bot.getStore();
