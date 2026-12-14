@@ -141,6 +141,14 @@ Funding: −%0.0050 · 40dk sonra       ← funding oranı ve sonraki ödemeye k
 1 dk ≥ %2 hareket ayrı kart değildir: RSI şartı sağlanan coinde RSI kartına `⚡…` satırı olarak girer (bkz. aşağıda).
 
 **Butonlar:** 📈 TradingView · 🟡 Binance / **📋 Detay** · 🔕 1s sustur · ☆ Takip.
+**Grafik zaman dilimi:** grafikli kartta en üstte `5m · 15m · ✓ 1h · 4h` satırı vardır (açılış dilimi `/ayar chartTf`,
+✓ aktif dilim). Basınca **yeni mesaj gönderilmez**, aynı kartın fotoğrafı yerinde değişir; açıklama ve diğer butonlar aynı kalır.
+Grafik **kart anında kesilir** (kart anından sonraki mumlar çizilmez, kart anındaki yarım mum o anki haliyle). Seviye çizgileri,
+Fibonacci bacağı ve `Kart N` başlığı ilk grafikle aynıdır. Diğer dilimler yalnız basılınca bellekteki mumlardan çizilir:
+veritabanına kayıt yok, Binance'e ek istek yok. Bellekte son 300 kartın küçük kaydı tutulur; bot yeniden başlarsa eski kartlarda
+"Kart eski, grafik yenilenemiyor" yanıtı gelir. Herkes basabilir (yalnız görüntü değişir); grupta ortak mesaj olduğu için
+fotoğraf herkeste değişir. Aynı karta 3 sn içinde ikinci basış beklenir. Açıklaması 1024 karaktere sığmayıp fotoğrafı ayrı giden
+kartta ve grafiksiz kartta bu satır yoktur.
 **📋 Detay** yalnızca **basan kişiye özel mesajla** gelir; grupta hiçbir şey görünmez. Botu daha önce özel sohbette
 başlatmamış kullanıcıda buton botla özel sohbeti açar (bir kez **Başlat**), Detay hemen gelir; sonrakiler doğrudan gelir.
 Özel sohbette yalnızca bu istek kabul edilir ve yalnızca grup üyelerine gönderilir. Detay'ın bölümleri (bu sırayla; boş bölüm yazılmaz):
