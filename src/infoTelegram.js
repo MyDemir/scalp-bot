@@ -15,6 +15,7 @@ const { buildExports } = require('./exportData');
 const { buildWeekly } = require('./weeklyReport');
 const cfgAll = require('./config');
 const { flowText, changesText } = require('./spotFlow');
+const chartTf = require('./chartTf');
 
 const HOUR = 3_600_000;
 
@@ -55,7 +56,7 @@ function createHeavyLock({ blocked = () => false } = {}) {
 
 // buildWeekly(opts) / buildExports(days, now, opts): /haftalik ve /disaaktar üreticisi (infoBot: alt süreçte, src/reportRunner.js);
 // verilmezse bu süreçte yerel çağrı (testler)
-function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, vol24 = null, isTradfi = null, buildExports: buildExportsFn = null }) {
+function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, cardChartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, vol24 = null, isTradfi = null, buildExports: buildExportsFn = null }) {
   const defs = settings.defs;
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
@@ -160,6 +161,37 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
     });
   }
 
+  // Kart grafiği dilim geçişi (5m/15m/1h/4h): yalnız görüntüyü değiştirir, ayar değil → grup üyelerine açık.
+  // Yeni mesaj yok: aynı mesajın fotoğrafı yerinde değişir; açıklama ve diğer düğmeler aynen kalır.
+  const tfPressed = new Map();
+  async function switchChartTf(cq, id, tf) {
+    const msg = cq.message;
+    if (!msg || !chartTf.CHART_TFS.includes(tf)) return null;
+    if (!Array.isArray(msg.photo) || !msg.photo.length) return { text: 'Bu mesajda grafik yok.' };
+    const kb = msg.reply_markup?.inline_keyboard || [];
+    if (chartTf.activeOf(kb) === tf) return { text: `Grafik zaten ${tf}.` };
+    const key = `${msg.chat?.id}:${msg.message_id}`;
+    const last = tfPressed.get(key) || 0;
+    if (Date.now() - last < 3000) return { text: 'Grafik hazırlanıyor, birkaç saniye sonra tekrar dene.' };
+    tfPressed.set(key, Date.now());
+    if (tfPressed.size > 500) tfPressed.delete(tfPressed.keys().next().value);
+    let photo = null;
+    try { photo = cardChartFor ? cardChartFor(id, tf) : null; }
+    catch (err) { console.warn(`[GRAFİK] ${tf} grafiği çizilemedi: ${err.message}`); return { text: 'Grafik çizilemedi.' }; }
+    if (!photo) return { text: 'Kart eski, grafik yenilenemiyor.' };
+    try {
+      await telegram.editMessageMedia(msg.chat.id, msg.message_id, photo, {
+        caption: msg.caption ?? null, captionEntities: msg.caption_entities || null, keyboard: chartTf.withActive(kb, id, tf),
+      });
+    } catch (err) {
+      if (err.code === 429) return { text: `Telegram sınırı — ${err.retryAfter ?? 5} sn sonra tekrar dene.` };
+      if (/not modified/i.test(err.message)) return null;
+      console.warn(`[TELEGRAM] grafik dilimi değiştirilemedi: ${err.message}`);
+      return { text: 'Grafik değiştirilemedi.' };
+    }
+    return { text: `Grafik: ${tf}` };
+  }
+
   async function onCallback(cq) {
     const data = String(cq.data || '');
     const uid = cq.from?.id;
@@ -181,6 +213,7 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
       if (!bot) return { text: 'Önce botla özel sohbeti başlat (bota /start yaz), sonra tekrar bas.', alert: true };
       return { url: `https://t.me/${bot}?start=d_${id}` };
     }
+    if (kind === 'c') return switchChartTf(cq, a, b);
     if (kind === 'o') {
       const sr = getSeries(a);
       return { text: summaryText(a, tracker.log(a), sr ? sr.price() : null), alert: true };

@@ -114,7 +114,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(cards.every(c => c.text.includes('PUMPUSDT')), 'yalnızca PUMP kart üretmeli');
   const nums = cards.map(c => Number(c.text.match(/Kart (\d+)/)[1]));
   assert(nums[0] === 1 && nums.every((x, i) => i === 0 || x === nums[i - 1] + 1 || x === 1), 'kart numaraları seri içinde 1,2,3… (sıfırlanınca 1) olmalı: ' + nums);
-  const detId = c => c.reply_markup.inline_keyboard[1][0].callback_data.slice(2);
+  const detId = c => c.reply_markup.inline_keyboard.flat().find(b => b.callback_data?.startsWith('d:')).callback_data.slice(2);
   const det = c => bot.details.get(detId(c)) || '';
   assert(cards[0].text.includes('🔔: Kart 1') && has('İlk kart'), 'ilk kart: ' + cards[0].text);
   // Kısa kart düzeni: RSI alt alta · boş satır · direnç · fiyat · saat; kutu yok
@@ -144,11 +144,39 @@ const results = []; const ok = s => results.push('✅ ' + s);
   const serCard = cards.find(c => c.text.includes('🔔: Seri sürüyor (şart dışı)'));
   assert(!serCard || /RSI 15dk: (8[5-9]|9\d|100)/.test(serCard.text), 'seri içi kart yalnız 15m RSI ≥ 85 iken: ' + (serCard && serCard.text));
   const kb = cards[0].reply_markup.inline_keyboard;
-  assert(kb[0][0].url.includes('BINANCE:PUMPUSDT.P') && kb[0][1].url.includes('/futures/PUMPUSDT'));
-  assert.deepStrictEqual(kb[1].map(b => b.callback_data.split(':')[0]), ['d', 'm', 'f']);
+  // Üstte grafik dilim satırı (5m/15m/1h/4h, aktif ✓ = chartTf), altında bağlantılar ve Detay/Sustur/Takip
+  assert.deepStrictEqual(kb[0].map(b => b.text), ['5m', '15m', '✓ 1h', '4h'], 'dilim satırı: ' + JSON.stringify(kb[0]));
+  assert(kb[0].every(b => b.callback_data === `c:${detId(cards[0])}:${b.text.replace('✓ ', '')}`));
+  assert(kb[1][0].url.includes('BINANCE:PUMPUSDT.P') && kb[1][1].url.includes('/futures/PUMPUSDT'));
+  assert.deepStrictEqual(kb[2].map(b => b.callback_data.split(':')[0]), ['d', 'm', 'f']);
+  // Dilim geçişi: yeni mesaj yok, aynı mesajın fotoğrafı yerinde değişir; açıklama + diğer düğmeler korunur
+  { const n0 = tg.sent.length, e0 = tg.edits.length, a0 = tg.answers.length;
+    const msg = { photo: [{ file_id: 'x' }], caption: 'Kart metni', caption_entities: [{ type: 'bold', offset: 0, length: 4 }], reply_markup: { inline_keyboard: kb } };
+    tg.click(CHAT, USER, kb[0][0].callback_data, 4300, msg);
+    await waitFor(() => tg.edits.length > e0 && tg.answers.length > a0, 5000, 'dilim geçişi');
+    const e = tg.edits.at(-1);
+    assert(e.method === 'editMessageMedia' && Number(e.message_id) === 4300 && e.photoBytes > 20000 && e.media.media === 'attach://photo', 'editMessageMedia: ' + JSON.stringify({ ...e, documentBuf: undefined }).slice(0, 300));
+    assert(e.media.caption === 'Kart metni' && e.media.caption_entities[0].type === 'bold', 'açıklama korunmalı');
+    assert.deepStrictEqual(e.reply_markup.inline_keyboard[0].map(b => b.text), ['✓ 5m', '15m', '1h', '4h']);
+    assert.deepStrictEqual(e.reply_markup.inline_keyboard.slice(1), kb.slice(1), 'diğer düğmeler aynen');
+    assert(/5m/.test(tg.answers.at(-1).text || ''));
+    // 3 sn içinde ikinci basış → düzenleme yok; aktif dilime basış → düzenleme yok; bilinmeyen kart → "Kart eski"
+    tg.click(CHAT, USER, kb[0][1].callback_data, 4300, msg);
+    await waitFor(() => tg.answers.length > a0 + 1, 3000, 'ikinci basış');
+    assert(/birkaç saniye/.test(tg.answers.at(-1).text) && tg.edits.length === e0 + 1);
+    tg.click(CHAT, USER, kb[0][2].callback_data, 4301, msg);
+    await waitFor(() => tg.answers.length > a0 + 2, 3000, 'aktif dilim');
+    assert(/zaten 1h/.test(tg.answers.at(-1).text) && tg.edits.length === e0 + 1);
+    tg.click(CHAT, USER, 'c:YOKUSDT-1:4h', 4302, msg);
+    await waitFor(() => tg.answers.length > a0 + 3, 3000, 'eski kart');
+    assert(/Kart eski/.test(tg.answers.at(-1).text) && tg.edits.length === e0 + 1);
+    await sleep(200);
+    assert.strictEqual(tg.sent.length, n0, 'dilim geçişi grupta yeni mesaj göndermemeli');
+    tg.edits.length = e0;   // aşağıdaki ayar menüsü testleri düzenleme listesini boş bekler
+    ok('Grafik dilim satırı (5m/15m/✓1h/4h): basınca aynı mesajın fotoğrafı editMessageMedia ile değişti, açıklama ve diğer düğmeler korundu, yeni mesaj yok; 3 sn içinde ikinci basış, aktif dilim ve bilinmeyen kart düzenleme yapmadı'); }
   // 📋 Detay: YALNIZCA basan kişiye özel mesaj; grupta hiçbir şey görünmez
   { const n0 = tg.sent.length, a0 = tg.answers.length, p0 = tg.privates.length;
-    tg.click(CHAT, USER, kb[1][0].callback_data, 4242);
+    tg.click(CHAT, USER, kb[2][0].callback_data, 4242);
     await waitFor(() => tg.privates.length > p0 && tg.answers.length > a0, 3000, 'detay');
     const d = tg.privates.at(-1);
     assert(Number(d.chat_id) === USER && d.text.includes('📊 <b>Hacim ve alış–satış</b>') && /1 saat: .* \$ · ort\. [\d.]+ katı · alış %\d+ \/ satış %\d+ · net/.test(d.text) && d.text.includes('📝 <b>Kontrol listesi'), 'detay mesajı: ' + d.text.slice(0, 500));
@@ -157,7 +185,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
     assert.strictEqual(tg.sent.length, n0, 'grupta mesaj olmamalı');
     // botu hiç başlatmamış kullanıcı → özel sohbet bağlantısı (t.me/bot?start=d_<id>) → /start ile Detay gelir
     const NEWU = 555; tg.blockedPrivate.add(NEWU);
-    tg.click(CHAT, NEWU, kb[1][0].callback_data, 4242);
+    tg.click(CHAT, NEWU, kb[2][0].callback_data, 4242);
     await waitFor(() => tg.answers.length > a0 + 1, 3000, 'detay bağlantı');
     const link = tg.answers.at(-1).url;
     assert(link && link === `https://t.me/info_test_bot?start=d_${detId(cards[0])}`, 'bağlantı: ' + JSON.stringify(tg.answers.at(-1)));

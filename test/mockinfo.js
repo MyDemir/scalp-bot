@@ -119,6 +119,7 @@ function startTelegram(port, { admins = [] } = {}) {
       }
       if (method === 'answerCallbackQuery') { answers.push(body); return reply({ ok: true, result: true }); }
       if (method === 'editMessageText') { edits.push(body); return reply({ ok: true, result: true }); }
+      if (method === 'editMessageMedia') { body.method = method; edits.push(body); return reply({ ok: true, result: true }); }
       if (method === 'setMyCommands') { myCommands.push(body); return reply({ ok: true, result: true }); }
       if (method === 'getChatMember') return reply({ ok: true, result: { status: admins.includes(body.user_id) ? 'administrator' : body.user_id === 777 ? 'left' : 'member' } });
       reply({ ok: false, error_code: 404, description: 'Not Found' });
@@ -130,7 +131,7 @@ function startTelegram(port, { admins = [] } = {}) {
     srv, sent, answers, edits, myCommands, privates, docs, blockedPrivate,
     privateMsg(from, text) { updates.push({ update_id: upd++, message: { message_id: upd, date: now(), chat: { id: from, type: 'private' }, from: { id: from }, text } }); },
     command(chat, from, text, thread = null, title = null) { updates.push({ update_id: upd++, message: { message_id: upd, date: now(), chat: { id: Number(chat), ...(title ? { title, is_forum: true } : {}) }, from: { id: from }, text, ...(thread ? { message_thread_id: thread, is_topic_message: true } : {}) } }); },
-    click(chat, from, data, messageId = 5) { updates.push({ update_id: upd++, callback_query: { id: 'cb' + upd, from: { id: from }, data, message: { message_id: messageId, chat: { id: Number(chat) } } } }); },
+    click(chat, from, data, messageId = 5, message = {}) { updates.push({ update_id: upd++, callback_query: { id: 'cb' + upd, from: { id: from }, data, message: { message_id: messageId, chat: { id: Number(chat) }, ...message } } }); },
   };
 }
 
