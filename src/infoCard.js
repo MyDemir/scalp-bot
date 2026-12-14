@@ -139,11 +139,19 @@ function formatCard(card, s, opt = {}) {
     card.news.filter(n => !shownNews.has(n)).map(n => `• ${esc(n)}`));
 
   if (snap.grade > 0) {
-    // Derece v4 = 10 şartın sağlanan sayısı (3/5/15dk RSI · 3/5/15dk EMA21 uzaklığı · günlük VWAP σ dahil); tavan yok
+    // Derece v5 = bölge + tetik; v4'ün 10 şartı yalnız kayıt (dereceye girmez)
     const gc = gradeConds(snap, s), m = b => (b ? '✅' : '▫️');
     const sp = snap.sepPct || {}, rs = snap.rsi || {}, vp = snap.vwap?.pos;
     const tfs = ['3m', '5m', '15m'], dk = tf => tf.replace('m', 'dk');
+    const zE = s.gradeZoneEma ?? 5, zEH = s.gradeZoneEmaHi ?? 8, zR = s.gradeZoneRsi1h ?? 80, zRH = s.gradeZoneRsi1hHi ?? 85;
+    const m1 = snap.macd?.['1m'], m3 = snap.macd?.['3m'];
     sec(`🏅 <b>Derece ${snap.grade}/4</b> ${circles(snap.grade, 'red')}`, [
+      `${m(gc.zone)} 5dk EMA21 uzaklığı ${ps(sp['5m'], 1)} (≥ %${zE})`,
+      `${m(gc.zoneHi)} 5dk EMA21 uzaklığı ${ps(sp['5m'], 1)} (≥ %${zEH}, 4 daire)`,
+      `${m(gc.h1Zone)} 1s RSI ${f1(snap.conf?.h1)} (≥ ${zR})`,
+      `${m(gc.h1ZoneHi)} 1s RSI ${f1(snap.conf?.h1)} (≥ ${zRH}, 4 daire)`,
+      `${m(gc.macdTurn)} MACD zayıflıyor (1dk ya da 3dk): 1dk ${esc(m1?.text ?? '—')} · 3dk ${esc(m3?.text ?? '—')}`,
+      'Kayıt (dereceye girmez):',
       `${m(gc.sep)} EMA21 ayrışma: 3dk ${ps(sp['3m'], 1)} · 5dk ${ps(sp['5m'], 1)} (≥ %${s.sepPct2 ?? 3})`,
       `${m(gc.h1)} 1s RSI ${f1(snap.conf?.h1)} (${s.gradeRsi1h ?? 80}–${s.gradeRsi1hMax ?? 88})`,
       `${m(gc.r15)} 15dk RSI ${f1(rs['15m']?.v)} (≥ ${s.gradeRsi15m ?? 85})`,

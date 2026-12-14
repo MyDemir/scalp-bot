@@ -8,6 +8,13 @@ module.exports = {
     rsiEntryMax:   100,
     confluencePct: 0.5,
 
+    // Derece v5 (gradeVer 5; 09.12.2026 kullanıcı kararı, veriyle onaylı): bölge + tetik.
+    //   4: 5dk EMA21 uzaklığı ≥ gradeZoneEmaHi VE 1s RSI ≥ gradeZoneRsi1hHi VE 1dk/3dk MACD zayıflıyor · 3: ≥ gradeZoneEma VE 1s RSI ≥ gradeZoneRsi1h · 2: ≥ gradeZoneEma · 1: diğer.
+    //   Aşağıdaki v4 şartları (10 şart) artık dereceye girmez; yalnız kayıt/kıyas (g_* kolonları) için hesaplanır.
+    gradeZoneEma:     5,     // v5: 5dk EMA21 uzaklığı % en az (2 ve 3 daire)
+    gradeZoneEmaHi:   8,     // v5: 4 daire için 5dk EMA21 uzaklığı % en az
+    gradeZoneRsi1h:   80,    // v5: 3 daire için 1s RSI en az
+    gradeZoneRsi1hHi: 85,    // v5: 4 daire için 1s RSI en az
     // Derece v4 (gradeVer 4; 02.12.2026 kullanıcı kararı): 10 şart AYNEN; n = sağlanan şart → n ≤ 2: 1 · 3: 2 · 4: 3 · ≥ 5: 4 daire —
     //   eski: EMA21 ayrışma · 1s RSI gradeRsi1h–gradeRsi1hMax · 15dk RSI · 5dk ATR · 5dk MACD · 5dk Stoch · 3dk RSI;
     //   yeni: 3/5/15dk RSI · 3/5/15dk EMA21 bandı · günlük VWAP σ;

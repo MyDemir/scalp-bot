@@ -20,6 +20,10 @@ const DEFS = [
   { key: 'rsiMin2', short: 'RSI 🔴🔴', label: 'RSI 🔴🔴 işareti', type: 'int', min: 50, max: 100, step: 1, menu: false },
   { key: 'rsiEntryMax', short: 'RSI üst sınır', label: 'Kontrol: 3m/5m RSI aralığı üstü', type: 'int', min: 80, max: 100, step: 1, menu: false },
   { key: 'confluencePct', short: 'Çakışma %', label: 'Kontrol: çakışan direnç mesafesi %', type: 'num', min: 0.1, max: 3, step: 0.1, menu: false },
+  { key: 'gradeZoneEma', short: 'Derece v5: EMA21 %', label: 'Derece v5: 5dk EMA21 uzaklığı en az % (2 ve 3 daire)', type: 'num', min: 0, max: 50, step: 0.5 },
+  { key: 'gradeZoneEmaHi', short: 'Derece v5: EMA21 % (4)', label: 'Derece v5: 4 daire için 5dk EMA21 uzaklığı en az %', type: 'num', min: 0, max: 100, step: 0.5 },
+  { key: 'gradeZoneRsi1h', short: 'Derece v5: 1s RSI', label: 'Derece v5: 3 daire için 1s RSI ≥', type: 'num', min: 50, max: 100, step: 1 },
+  { key: 'gradeZoneRsi1hHi', short: 'Derece v5: 1s RSI (4)', label: 'Derece v5: 4 daire için 1s RSI ≥', type: 'num', min: 50, max: 100, step: 1 },
   { key: 'gradeRsiShort', short: 'Derece RSI 3/5/15', label: 'Derece: 3dk, 5dk ve 15dk RSI ≥', type: 'num', min: 50, max: 100, step: 1 },
   { key: 'gradeEmaMin', short: 'Derece EMA en az %', label: 'Derece: 3/5/15dk EMA21 uzaklığı en az %', type: 'num', min: 0, max: 50, step: 0.5 },
   { key: 'gradeEmaMax', short: 'Derece EMA en çok %', label: 'Derece: 3/5/15dk EMA21 uzaklığı en fazla %', type: 'num', min: 0.5, max: 100, step: 0.5 },
@@ -154,6 +158,11 @@ function createSettings({ file = defaultFile(), defaults = cfg.info, persist = t
       // Derece v3 EMA21 bandı: alt sınır üst sınırı geçemez (bant boş kalırdı) — reddedilir, değer değişmez
       if (key === 'gradeEmaMin' && v > values.gradeEmaMax) return { ok: false, error: `gradeEmaMin (${v}) gradeEmaMax'tan (${values.gradeEmaMax}) büyük olamaz; önce gradeEmaMax'ı artır` };
       if (key === 'gradeEmaMax' && v < values.gradeEmaMin) return { ok: false, error: `gradeEmaMax (${v}) gradeEmaMin'den (${values.gradeEmaMin}) küçük olamaz; önce gradeEmaMin'i azalt` };
+      // Derece v5: alt eşik üst eşiği geçemez (4 daire 3 dairenin alt kümesi olmalı)
+      if (key === 'gradeZoneEma' && v > values.gradeZoneEmaHi) return { ok: false, error: `gradeZoneEma (${v}) gradeZoneEmaHi'den (${values.gradeZoneEmaHi}) büyük olamaz; önce gradeZoneEmaHi'yi artır` };
+      if (key === 'gradeZoneEmaHi' && v < values.gradeZoneEma) return { ok: false, error: `gradeZoneEmaHi (${v}) gradeZoneEma'dan (${values.gradeZoneEma}) küçük olamaz; önce gradeZoneEma'yı azalt` };
+      if (key === 'gradeZoneRsi1h' && v > values.gradeZoneRsi1hHi) return { ok: false, error: `gradeZoneRsi1h (${v}) gradeZoneRsi1hHi'den (${values.gradeZoneRsi1hHi}) büyük olamaz; önce gradeZoneRsi1hHi'yi artır` };
+      if (key === 'gradeZoneRsi1hHi' && v < values.gradeZoneRsi1h) return { ok: false, error: `gradeZoneRsi1hHi (${v}) gradeZoneRsi1h'den (${values.gradeZoneRsi1h}) küçük olamaz; önce gradeZoneRsi1h'yi azalt` };
     }
     const prev = values[key];
     values[key] = v;

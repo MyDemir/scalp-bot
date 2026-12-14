@@ -101,15 +101,21 @@ let okRes;
     const c = eng.gradeConds(snap, sOk);
     const keys = ['sep', 'h1', 'r15', 'atr', 'macd', 'stoch', 'rsi3hi', 'rsiShort', 'emaBand', 'vwap'];
     const n = keys.filter(k => c[k]).length;
-    const sect = html.split('<b>Derece v4</b>\n')[1].split('\n\n')[0].split('\n');
-    assert.strictEqual(sect.slice(0, 10).filter(l => l.startsWith('✅')).length, n, 'şart ✅ sayısı');
+    const sect = html.split('<b>Derece v5</b>\n')[1].split('\n\n')[0].split('\n');
     const g = eng.gradeOf(snap, sOk);
-    assert(sect.some(l => l.startsWith(`Sağlanan ${n}/10 şart → ${g} daire`)), 'sağlanan N/10 şart → X daire satırı');
+    assert(snap.macd && '1m' in snap.macd, "snap.macd['1m'] hesaplanır (derece v5 macdTurn)");
+    assert.deepStrictEqual(Object.keys(snap.macd).sort(), ['15m', '1m', '3m', '5m']);
+    const v5 = ['zone', 'zoneHi', 'h1Zone', 'h1ZoneHi', 'macdTurn'];
+    assert.deepStrictEqual(sect.slice(0, 5).map(l => l.startsWith('✅')), v5.map(k => Boolean(c[k])), 'v5 şart ✅ eşleşmesi');
+    assert(sect.some(l => l.startsWith(`→ ${g} daire`)), 'v5 → X daire satırı');
+    const iK = sect.findIndex(l => l.startsWith('Kayıt (dereceye girmez)'));
+    assert(iK > 0, 'v4 kayıt notu');
+    assert.strictEqual(sect.slice(iK + 1, iK + 11).filter(l => l.startsWith('✅')).length, n, 'v4 ✅ sayısı (kayıt)');
+    assert(sect.some(l => l === `v4 sayısı ${n}/10`), 'v4 sayısı satırı');
     assert(sect.some(l => l.includes(`Hesaplanan derece: <b>${g}</b> · kart derecesi`)), 'hesaplanan derece ' + g);
-    assert.strictEqual(g, n <= 2 ? 1 : n === 3 ? 2 : n === 4 ? 3 : 4, 'v4 eşlemesi (tavan yok)');
-    assert(!/en fazla/.test(sect.join('\n')) && !/Tavan:/.test(html), 'tavan satırları kalktı');
+    assert(!/Tavan:/.test(html), 'tavan satırları kalktı');
   }
-  ok('Derece satırları: ✅ sayısı gradeConds ile, hesaplanan derece gradeOf ile (v4, tavansız) tutarlı');
+  ok('Derece satırları: ✅ sayısı gradeConds ile, hesaplanan derece gradeOf ile (v5) tutarlı');
 }
 
 // (v) uzunluk ve HTML kaçışı

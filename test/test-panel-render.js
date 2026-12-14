@@ -59,6 +59,16 @@ assert.deepStrictEqual(P.gradeFlags(card).filter(f => f.ok).map(f => f.key), ['g
     assert(t4.includes('Kaçak pompa') && !t4.includes('derece tavanı'), 'gradeVer 4: kaçak pompa etiketi tavansız'); }
   assert(t3.includes('15dk RSI ≥ 85') && t3.includes('EMA21 ayrışma ≥') && t3.includes('5dk ATR ≥') && t3.includes('5dk MACD zayıflıyor') && t3.includes('3dk RSI ≥'), 'v3\'te v2 bayraklarının hepsi var');
   assert(!strip(P.renderCard({ ...c3, g_runaway: 0 }, now)).includes('Kaçak pompa'), 'kaçak değilse uyarı yok');
+  // Derece v5 (09.12.2026): v5 çipleri önde, v4 g_* çipleri ayrı sönük grup ("kayıt" etiketli); gradeVer 4 eskisi gibi
+  { const c5 = { ...c3, gradeVer: 5, sep5: 6.2, rsi1h: 82.5, macd3m: 'histogram daralıyor (2 mum)' };
+    assert.deepStrictEqual(P.gradeV5Flags(c5).map(f => [f.label, f.ok]), [['5dk EMA21 ≥ %5', true], ['5dk EMA21 ≥ %8', false], ['1s RSI ≥ 80', true], ['1s RSI ≥ 85', false], ['3dk MACD zayıf', true]]);
+    const h5 = P.renderCard(c5, now), t5 = strip(h5);
+    assert(t5.includes('✓ 5dk EMA21 ≥ %5') && t5.includes('· 5dk EMA21 ≥ %8') && t5.includes('✓ 3dk MACD zayıf') && t5.includes('v4 şartları (kayıt, dereceye girmez)'), 'v5 çipleri: ' + t5);
+    assert(h5.indexOf('5dk EMA21 ≥ %5') < h5.indexOf('v4 şartları') && h5.indexOf('v4 şartları') < h5.indexOf('RSI 3/5/15dk'), 'v4 grubu v5\'ten sonra');
+    assert(h5.includes('1dk MACD kayıtta yok') && h5.includes('flag on dim'), 'title ve sönük sınıf');
+    assert.strictEqual(P.gradeV5Flags({ gradeVer: 5, sep5: 5, rsi1h: 80, macd_3m: 'güçlü' }).map(f => f.ok).join(), 'true,false,true,false,false', 'tepe kaydı alanı, sınırda ≥');
+    assert.deepStrictEqual(P.gradeV5Flags({ gradeVer: 5, macd3m: 'pozitif' }), [], 'belirsiz/yok: çip yok');
+    assert(!strip(P.renderCard({ ...c3, gradeVer: 4, sep5: 6.2, rsi1h: 82.5 }, now)).includes('v4 şartları') && !strip(P.renderCard({ ...c3, gradeVer: 4 }, now)).includes('5dk EMA21 ≥ %5'), 'gradeVer 4 eskisi gibi'); }
   const d3 = P.gradeFlags({ gradeVer: 3, g_rsiShort: 0, g_emaBand: 1, g_vwap: 0 }).map(f => f.label);
   assert.deepStrictEqual(d3, ['RSI 3/5/15dk ≥90', 'EMA21 %6–10', 'VWAP ≥1.5σ'], 'cfg yoksa varsayılan eşik');
   const t2 = strip(P.renderCard({ ...card, g_runaway: 1 }, now));

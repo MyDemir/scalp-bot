@@ -132,7 +132,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   const wantsK3 = snap.grade >= 3 && topics.kart3;
   B.push(`${silent ? '🔕' : '🔔'} Ses: kart ${silent ? 'sessiz' : 'sesli'} (cardSound ${s.cardSound !== false ? 'açık' : 'kapalı'}${followed ? ' · takipte' : ''}) · konu: ${wantsK3 ? 'kart3' : topics.kart ? 'kart' : 'konu ayarlı değil (genel)'}`);
 
-  // ── c) Derece v4 ──
+  // ── c) Derece v5 (bölge + tetik); v4'ün 10 şartı altta kayıt olarak ──
   const C = [];
   const c = gradeConds(snap, s);
   const rS = s.gradeRsiShort ?? 90, eMin = s.gradeEmaMin ?? 6, eMax = s.gradeEmaMax ?? 10, vS = s.gradeVwapSigma ?? 1.5;
@@ -152,10 +152,18 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
     [c.emaBand, `3/5/15m EMA21 uzaklığı ${ev('3m')}/${ev('5m')}/${ev('15m')}% (${eMin}–${eMax}%)`],
     [c.vwap, `Günlük VWAP σ ${f2(snap.vwap?.pos)} ≥ ${vS}`],
   ];
-  for (const [ok, txt] of rows) C.push(`${mark(ok)} ${txt}`);
-  const nOk = rows.filter(r => r[0]).length;
+  const zE = s.gradeZoneEma ?? 5, zEH = s.gradeZoneEmaHi ?? 8, zR = s.gradeZoneRsi1h ?? 80, zRH = s.gradeZoneRsi1hHi ?? 85;
+  const m1 = snap.macd?.['1m'], m3 = snap.macd?.['3m'];
+  C.push(`${mark(c.zone)} 5m EMA21 uzaklığı ${ev('5m')}% ≥ ${zE}%`);
+  C.push(`${mark(c.zoneHi)} 5m EMA21 uzaklığı ${ev('5m')}% ≥ ${zEH}% (4 daire)`);
+  C.push(`${mark(c.h1Zone)} 1s RSI ${f1(h1)} ≥ ${zR}`);
+  C.push(`${mark(c.h1ZoneHi)} 1s RSI ${f1(h1)} ≥ ${zRH} (4 daire)`);
+  C.push(`${mark(c.macdTurn)} MACD zayıflıyor: 1m ${m1 ? (m1.weakening ? 'evet' : 'hayır') : '—'} · 3m ${m3 ? (m3.weakening ? 'evet' : 'hayır') : '—'}`);
   const calc = gradeOf(snap, s), cardG = rsiGrade(snap, s);
-  C.push(`Sağlanan ${nOk}/10 şart → ${calc} daire (≤2 şart: 1 · 3: 2 · 4: 3 · ≥5: 4; kaçak pompa ve direnç yok tavanı yok)`);
+  C.push(`→ ${calc} daire (4: EMA ≥ ${zEH}% + 1s RSI ≥ ${zRH} + MACD zayıflıyor · 3: EMA ≥ ${zE}% + 1s RSI ≥ ${zR} · 2: EMA ≥ ${zE}% · 1: diğer; kaçak pompa kısıtlamaz)`);
+  C.push('Kayıt (dereceye girmez), v4 şartları:');
+  for (const [ok, txt] of rows) C.push(`${mark(ok)} ${txt}`);
+  C.push(`v4 sayısı ${rows.filter(r => r[0]).length}/10`);
   C.push(`Hesaplanan derece: <b>${calc}</b> · kart derecesi: ${snap.hits >= minTFs ? `${circles(cardG)} ${cardG}` : '0 (RSI şartı tutmuyor)'}`);
 
   // ── d) Son kart ──
@@ -180,7 +188,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
     head,
     `<b>Kart şartları</b>\n${A.join('\n')}`,
     `<b>Kart neden gelmeyebilir</b>\n${B.join('\n')}`,
-    `<b>Derece v4</b>\n${C.join('\n')}`,
+    `<b>Derece v5</b>\n${C.join('\n')}`,
     last,
   ];
   // 3900 sınırı: bölüm bölüm; en son bölümlerden kısalt (etiketler satır içinde kapalı olduğundan satır kesmek güvenli)
