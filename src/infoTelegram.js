@@ -55,7 +55,7 @@ function createHeavyLock({ blocked = () => false } = {}) {
 
 // buildWeekly(opts) / buildExports(days, now, opts): /haftalik ve /disaaktar üreticisi (infoBot: alt süreçte, src/reportRunner.js);
 // verilmezse bu süreçte yerel çağrı (testler)
-function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, vol24 = null, buildExports: buildExportsFn = null }) {
+function installInfoTelegram({ telegram, settings, tracker, store = null, details = null, getSeries, ctx, status, chartFor = null, flow = null, heavyLock = null, buildWeekly: buildWeeklyFn = null, vol24 = null, isTradfi = null, buildExports: buildExportsFn = null }) {
   const defs = settings.defs;
 
   const DEF = Object.fromEntries(defs.map(d => [d.key, d]));
@@ -68,8 +68,8 @@ function installInfoTelegram({ telegram, settings, tracker, store = null, detail
       sum: v => `derece v5 (bölge + tetik): 2 daire = 5dk EMA21 uzaklığı ≥ %${v.gradeZoneEma ?? 5} · 3 = + 1s RSI ≥ ${v.gradeZoneRsi1h ?? 80} · 4 = 5dk EMA21 ≥ %${v.gradeZoneEmaHi ?? 8} + 1s RSI ≥ ${v.gradeZoneRsi1hHi ?? 85} + 1dk/3dk MACD zayıflıyor; kaçak pompa dereceyi kısıtlamaz. Aşağıdakiler (v4: eski 7 şart + 3 yeni şart) artık dereceye girmez, yalnız kayıt için hesaplanır: ayrışma ≥ %${v.sepPct2 ?? 3} · 1s RSI ${v.gradeRsi1h ?? 80}–${v.gradeRsi1hMax ?? 88} · 15dk RSI ≥ ${v.gradeRsi15m ?? 85} · 5dk ATR ≥ %${v.gradeAtr5Pct ?? 1.2} · 3dk RSI ≥ ${v.gradeRsi3m ?? 90} · 5dk MACD ${v.gradeMacd5m === false ? 'kapalı' : 'açık'} · 5dk Stoch ${v.gradeStoch5m === false ? 'kapalı' : 'açık'} · RSI 3/5/15dk ≥ ${v.gradeRsiShort ?? 90} · EMA21 3/5/15dk %${v.gradeEmaMin ?? 6}–${v.gradeEmaMax ?? 10} · VWAP ≥ ${v.gradeVwapSigma ?? 1.5}σ · kaçak pompa 1s ≥ ${v.gradeRsi1hMax ?? 88} / 4s ≥ ${v.gradeRsi4hMax ?? 80}` },
     { id: 'cht', title: '🖼 Grafik', keys: ['chart', 'chartTf'],
       sum: v => (v.chart ? `RSI kartı · ${v.chartTf}${v.chartIchi ? ' · Ichimoku' : ''}${v.chartFib ? ' · Fibonacci' : ''}` : 'kapalı') },
-    { id: 'uni', title: '🌐 İzlenen coinler', keys: ['minVolumeM', 'tradfi'],
-      sum: v => `24s hacim ≥ ${v.minVolumeM}M $ · hisse/emtia ${v.tradfi ? 'açık' : 'kapalı'}` },
+    { id: 'uni', title: '🌐 İzlenen coinler', keys: ['minVolumeM', 'tradfi', 'tradfiMinVolumeM'],
+      sum: v => `24s hacim ≥ ${v.minVolumeM}M $ · hisse/emtia ${v.tradfi ? `açık (≥ ${v.tradfiMinVolumeM ?? 0.5}M $)` : 'kapalı'}` },
   ];
   const SEC = Object.fromEntries(SECTIONS.map(x => [x.id, x]));
   const secOf = key => SECTIONS.find(x => x.keys.includes(key));
@@ -308,8 +308,10 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       const sr = getSeries(sym);
       if (!sr) {
         const v = vol24 ? vol24(sym) : undefined;
-        const min = settings.get().minVolumeM;
-        if (Number.isFinite(v)) return `${esc(sym)} izlenmiyor: 24s hacim ${(v / 1e6).toFixed(1)} M $ < minVolumeM ${min} M $.`;
+        const tf = Boolean(isTradfi && isTradfi(sym));
+        const key = tf ? 'tradfiMinVolumeM' : 'minVolumeM';
+        const min = settings.get()[key];
+        if (Number.isFinite(v)) return `${esc(sym)} izlenmiyor: 24s hacim ${(v / 1e6).toFixed(1)} M $ < ${key} ${min} M $.`;
         return `${esc(sym)} izlenmiyor (hacim filtresi dışında ya da yok).`;
       }
       if (!sr.ready()) return `${esc(sym)} için veri henüz hazır değil.`;

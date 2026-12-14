@@ -92,6 +92,7 @@ const DEFS = [
   { key: 'flowBigMinUsd', short: 'Büyük işlem min $', label: 'Akış 🐋: büyük işlem eşiği en az … $', type: 'int', min: 500, max: 1000000, step: 500, menu: false },
   { key: 'minVolumeM', short: 'Hacim M$', label: 'Evren: 24s hacim ≥ (milyon $)', type: 'num', min: 0, max: 500, step: 1 },
   { key: 'tradfi', short: 'Hisse/emtia', label: 'Evren: kripto dışı kontratlar (hisse · ETF · altın/gümüş · döviz) izlensin', type: 'bool' },
+  { key: 'tradfiMinVolumeM', short: 'Hisse hacim M$', label: 'Evren: hisse/emtia 24s hacim ≥ (milyon $)', type: 'num', min: 0, max: 500, step: 0.1 },
 ];
 const DEF_BY_KEY = Object.fromEntries(DEFS.map(d => [d.key, d]));
 

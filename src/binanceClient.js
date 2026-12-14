@@ -220,7 +220,7 @@ async function getTradableSymbols(excludeBaseAssets = [], { tradfi = false } = {
  *  - Binance listeden çıkmış (DELISTED) sembolleri exchangeInfo'da genelde vermez: onlar adaya girmez (bkz. LIMITS).
  * @returns {Promise<{symbols:string[], stats:{candidates:number, eligible:number, failed:number, requests:number}}>}
  */
-async function getPeriodLiquidSymbols({ minVolume24hUSDT, maxCoins = 0, excludeBaseAssets = [], tradfi = false, start }) {
+async function getPeriodLiquidSymbols({ minVolume24hUSDT, minVolumeTradfiUSDT, maxCoins = 0, excludeBaseAssets = [], tradfi = false, start }) {
   if (!Number.isFinite(start)) throw new Error('getPeriodLiquidSymbols: start (ms) gerekli');
   const info = await fetchExchangeInfo();
   const exclude = new Set(excludeBaseAssets.map(s => String(s).toUpperCase()));
@@ -236,7 +236,8 @@ async function getPeriodLiquidSymbols({ minVolume24hUSDT, maxCoins = 0, excludeB
       const r = Array.isArray(rows) ? rows[0] : null;
       if (!r || Number(r[0]) !== start - DAY_MS) continue;       // o gün mum yok → hacim bilinmiyor, seçilmez
       const qv = parseFloat(r[7]);
-      if (Number.isFinite(qv) && qv >= minVolume24hUSDT) vols.push([s.symbol, qv]);
+      const minV = isTradfiInfo(s) && Number.isFinite(minVolumeTradfiUSDT) ? minVolumeTradfiUSDT : minVolume24hUSDT;
+      if (Number.isFinite(qv) && qv >= minV) vols.push([s.symbol, qv]);
     } catch (err) {
       failed++;
       console.warn(`[evren] ${s.symbol}: dönem öncesi hacim alınamadı — ${err?.message || err}`);

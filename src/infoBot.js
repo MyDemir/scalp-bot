@@ -655,9 +655,11 @@ async function refreshUniverse(initial = false) {
     return;
   }
   vols24 = vols;
-  const min = settings.get().minVolumeM * 1e6;
-  const want = [...vols.entries()].filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]).map(([s]) => s);
-  const keep = [...series.keys()].filter(s => (vols.get(s) ?? 0) >= min * KEEP_BELOW_RATIO || s === 'BTCUSDT');
+  const st = settings.get();
+  // kripto dışı (hisse/emtia) kontratların hacmi düşük: onlara ayrı eşik (tradfiMinVolumeM)
+  const minOf = s => (binance.isTradfi?.(s) ? (st.tradfiMinVolumeM ?? st.minVolumeM) : st.minVolumeM) * 1e6;
+  const want = [...vols.entries()].filter(([s, v]) => v >= minOf(s)).sort((a, b) => b[1] - a[1]).map(([s]) => s);
+  const keep = [...series.keys()].filter(s => (vols.get(s) ?? 0) >= minOf(s) * KEEP_BELOW_RATIO || s === 'BTCUSDT');
   const next = [...new Set(['BTCUSDT', ...keep, ...want])].filter(s => vols.has(s));
   const added = next.filter(s => !series.has(s));
   const removed = [...series.keys()].filter(s => !next.includes(s));
@@ -704,7 +706,7 @@ function statusText() {
 Coin: ${series.size} izleniyor · ${readyCount()} hazır${busy.size ? ` · ${busy.size} yükleniyor` : ''}${failed.size ? ` · ${failed.size} hata` : ''}${recoveryBlocked.size ? ` · ${recoveryBlocked.size} kurtarma/sinyal kilidi` : ''}${stats.blockedEvals ? ` · kilitte atlanan 1m değerlendirme: ${stats.blockedEvalsToday} bugün / ${stats.blockedEvals} toplam` : ''}
 ${(() => { const st = staleList(); return st.length ? `⚠️ Geride (son 3 dk mum yok): ${st.length} coin — ${st.slice(0, 8).join(', ')}${st.length > 8 ? '…' : ''}` : '✅ Tüm hazır coinlerde son 3 dk mumu var'; })()}
 Son 5 dk: ${diagText(lastDiag && lastDiag.n ? lastDiag : diag)}
-Evren: 24s hacim ≥ ${s.minVolumeM}M $${s.tradfi ? ` · hisse/emtia açık (${tradfiCount()} izleniyor)` : ''}
+Evren: 24s hacim ≥ ${s.minVolumeM}M $${s.tradfi ? ` · hisse/emtia açık (≥ ${s.tradfiMinVolumeM}M $, ${tradfiCount()} izleniyor)` : ''}
 Bugün: ${stats.cardsToday} kart · Telegram kuyruğu: ${telegram.queueLength()}
 Hareket: ${s.moveAlertPct > 0 ? `1 dk ≥ %${s.moveAlertPct} → RSI kartına eklenir (RSI şartı varsa)` : 'kapalı'}
 Şart: RSI ≥ ${s.rsiMin} (${s.minTFs}/3)${s.levelRequired ? ` + seviye ≤ %${s.levelMaxPct}` : ''}${s.sepRequired ? ' + ayrışma' : ''}${s.confRequired ? ' + destek' : ''}${s.macdRequired ? ' + MACD' : ''}
@@ -815,7 +817,7 @@ async function main() {
   // Ağır raporlar (haftalık, /haftalik, /disaaktar) ayrı, bellek sınırlı alt süreçte (src/reportRunner.js): rapor OOM olursa bot yaşar
   const weeklyInWorker = opts => runInWorker('weekly', opts);
   const exportsInWorker = (days, now, opts = {}) => runInWorker('export', { days, now, base: opts.base, flow: Boolean(flow && flow.enabled()) });
-  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock, vol24: sym => vols24.get(sym),
+  telegramUi = installInfoTelegram({ telegram, settings, tracker, store, details, flow: () => flow, getSeries: sym => series.get(sym), ctx: () => ctx, status: statusText, heavyLock, vol24: sym => vols24.get(sym), isTradfi: sym => Boolean(binance.isTradfi?.(sym)),
     buildWeekly: weeklyInWorker, buildExports: exportsInWorker, chartFor: (sym, level, levels = []) => {
     const sr = series.get(sym), s0 = settings.get();
     if (!sr || !s0.chart) return null;
@@ -879,7 +881,7 @@ async function main() {
   runRecoveryCycle().catch(err => console.error('[KURTARMA]', err?.stack || err));
   setInterval(() => refreshUniverse().catch(err => console.error('[EVREN]', err?.message || err)), UNIVERSE_EVERY_MS);
   settings.onChange((key) => {
-    if (key === 'minVolumeM' || key === 'tradfi') refreshUniverse().catch(err => console.error('[EVREN]', err?.message || err));
+    if (key === 'minVolumeM' || key === 'tradfi' || key === 'tradfiMinVolumeM') refreshUniverse().catch(err => console.error('[EVREN]', err?.message || err));
   });
 
   const s2 = settings.get();
