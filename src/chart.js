@@ -392,17 +392,19 @@ function renderChart({ symbol, candles, level = null, levels = [], overlays = []
 }
 
 /**
- * EMA21 çizgileri, 5m mumlarla hizalı: 5m EMA21 doğrudan; 3m EMA21 her 5m mumun sonunda bilinen son değer.
+ * EMA21 çizgileri, 5m mumlarla hizalı (untilT verilirse o andan sonraki 3m mumlar kullanılmaz): 5m EMA21 doğrudan; 3m EMA21 her 5m mumun sonunda bilinen son değer.
  * @returns {{label, color, values:number[]}[]}
  */
-function emaOverlays(series, candles5) {
+function emaOverlays(series, candles5, untilT = Infinity) {
   const ta = require('./ta');
   const out = [];
   const c5 = candles5.map(k => k.c);
   const e5 = ta.emaSeries(c5, 21), off5 = c5.length - e5.length;
   out.push({ label: '5m EMA21', color: C.ema5, values: c5.map((_, i) => (i >= off5 ? e5[i - off5] : null)) });
   if (series && series.count('3m') >= 30) {
-    const t3 = series.col('3m', 't'), c3 = series.col('3m', 'c');
+    // untilT: kart anı (dilim geçişinde) — o andan sonra açılan 3m mumlar kullanılmaz (look-ahead yok)
+    let t3 = series.col('3m', 't'), c3 = series.col('3m', 'c');
+    if (Number.isFinite(untilT)) { const n = t3.findIndex(t => t >= untilT); if (n >= 0) { t3 = t3.slice(0, n); c3 = c3.slice(0, n); } }
     const e3 = ta.emaSeries(c3, 21), off3 = c3.length - e3.length;
     const vals = [];
     let j = 0;

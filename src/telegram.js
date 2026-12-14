@@ -17,6 +17,7 @@
 
 require('dotenv').config();
 const cfg = require('./config');
+const { stripTfRow } = require('./chartTf');
 
 const API_BASE = process.env.TELEGRAM_API_BASE || 'https://api.telegram.org';
 const TOKEN    = process.env.TELEGRAM_BOT_TOKEN;
@@ -116,7 +117,7 @@ async function sendWithPhoto(body, photo) {
     return apiMultipart('sendPhoto', { ...base, caption, reply_markup: body.reply_markup }, photo);
   }
   await apiMultipart('sendPhoto', { ...base, caption: body.text.split('\n')[0] }, photo);
-  return api('sendMessage', body);
+  return api('sendMessage', withoutTfRow(body));
 }
 
 // ── Gönderim kuyruğu ───────────────────────────────────────────────────────
@@ -260,7 +261,7 @@ async function pump() {
         if (item.replyTo) body.reply_parameters = { message_id: item.replyTo, allow_sending_without_reply: true };
 
         if (item.photo) await sendWithPhoto(body, item.photo);
-        else await api('sendMessage', body);
+        else await api('sendMessage', withoutTfRow(body));
 
         stats.sent++;
         recordDispatch(item, 'sent');
@@ -445,6 +446,27 @@ async function getChatAdminIds() {
     // getChatAdministrators yetkisi olmayabilir veya mock ortamı
   }
   return [...ids];
+}
+
+/** Fotoğrafsız giden mesajda grafik dilim satırı (5m/15m/1h/4h) işe yaramaz → çıkarılır */
+function withoutTfRow(body) {
+  const kb = body.reply_markup?.inline_keyboard;
+  if (!Array.isArray(kb)) return body;
+  const out = stripTfRow(kb);
+  if (out.length === kb.length) return body;
+  const { reply_markup, ...rest } = body;
+  return out.length ? { ...rest, reply_markup: { inline_keyboard: out } } : rest;
+}
+
+/**
+ * Fotoğraflı mesajın fotoğrafını yerinde değiştir (kart grafiği dilim geçişi; kullanıcı tetiklemeli, kuyruğa
+ * girmez, yeni mesaj göndermez). caption verilmezse Telegram açıklamayı siler — bu yüzden mevcut açıklama
+ * (caption + caption_entities) aynen geri verilir. Hata fırlatır (429 dahil); çağıran yanıtlar.
+ */
+async function editMessageMedia(chatId, messageId, photo, { caption = null, captionEntities = null, keyboard = null } = {}) {
+  const media = { type: 'photo', media: 'attach://photo' };
+  if (caption != null) { media.caption = caption; if (Array.isArray(captionEntities) && captionEntities.length) media.caption_entities = captionEntities; }
+  return apiMultipart('editMessageMedia', { chat_id: chatId, message_id: messageId, media, reply_markup: keyboard ? { inline_keyboard: keyboard } : null }, photo);
 }
 
 /** Mesaj düzenleme (ayar menüsü gibi kullanıcı tetiklemeli, nadir işlemler — kuyruğa girmez) */
@@ -681,7 +703,7 @@ function stop() {
 
 module.exports = {
   start, stop, sendText, sendCard, flush, getStats, takeStats, queueLength, esc,
-  sendPrivate, sendDocument, sendDocumentPrivate, onPrivateStart, isMember, getBotUsername: () => botUsername, setCommands, publishCommands, onCallback, isAdmin, getChatAdminIds, getGroupAdminIds, refreshGroupAdminIds, editMessage,
+  sendPrivate, sendDocument, sendDocumentPrivate, onPrivateStart, isMember, getBotUsername: () => botUsername, setCommands, publishCommands, onCallback, isAdmin, getChatAdminIds, getGroupAdminIds, refreshGroupAdminIds, editMessage, editMessageMedia,
   getRecentDispatches: () => [...recentDispatches],
   isPolling: () => polling,
   _internal: { handleUpdate, enqueue, requeue, get commands() { return commands; }, queue, MAX_QUEUE_LEN },

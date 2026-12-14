@@ -26,6 +26,7 @@ const fs = require('fs');
 const { monitorEventLoopDelay } = require('perf_hooks');
 const v8 = require('v8');
 const chart = require('./chart');
+const chartTf = require('./chartTf');
 const { createSettings } = require('./infoSettings');
 const { installInfoTelegram, createHeavyLock } = require('./infoTelegram');
 const { createSpotFlow } = require('./spotFlow');
@@ -319,10 +320,18 @@ async function emitCard(card) {
   const s = settings.get();
   const sr = series.get(card.symbol);
   try { if (sr) card.trend1h = emaTrend(sr, '1h', card.price).trend_1h; } catch { /* kayıtta boş kalır */ }
-  const { text, keyboard, details: det } = formatCard(card, s, { now: Date.now() });
+  const { text, keyboard: kb0, details: det } = formatCard(card, s, { now: Date.now() });
+  let keyboard = kb0;
   details.set(card.id, det);
   let photo = null;
   if (s.chart && sr) photo = chartOf(sr, s, card.snap.level, card.snap.levels || [], `Kart ${card.seq}`);
+  if (photo) {
+    // Dilim düğmeleri (5m/15m/1h/4h): kart anı kaydı bellekte, grafik yalnız basılınca çizilir
+    try {
+      cardCharts.remember(card, sr, { level: card.snap.level, levels: card.snap.levels || [], fibLeg: sr._lv?.leg ?? null });
+      keyboard = [chartTf.tfRow(card.id, s.chartTf || '1h'), ...kb0];
+    } catch (err) { console.warn(`[GRAFİK] dilim kaydı tutulamadı: ${err.message}`); }
+  }
   
   // DÜZELTME: Derece 3 ve 4 kartları kart3 konusuna yönlendir
   const thread = (card.grade >= 3 && settings.topic('kart3')) || settings.topic('kart');
@@ -425,15 +434,22 @@ function ichiOf(s) {
   return { tenkan: s.ichiTenkan, kijun: s.ichiKijun, chikou: s.ichiChikou, senkouB: s.ichiSenkouB, shift: s.ichiShift };
 }
 
-function chartOf(sr, s, level, levels, subtitle, candles = null) {
-  const tf = s.chartTf || '1h';
+// opts (dilim geçişi): tf, fibLeg ve cutAt kart anından gelir; candles kart anında kesilmiş mumlardır
+function chartOf(sr, s, level, levels, subtitle, candles = null, opts = {}) {
+  const tf = opts.tf || s.chartTf || '1h';
   const cs = candles || chart.candlesFromSeries(sr, tf);
   return chart.renderChart({
     symbol: sr.symbol, candles: cs, tf, level, levels,
-    overlays: tf === '5m' && sr ? chart.emaOverlays(sr, cs) : [],
-    ichi: ichiOf(s), showIchi: s.chartIchi, fib: s.chartFib, fibLeg: sr?._lv?.leg ?? null, subtitle, minTouches: s.chartMinTouches ?? 4,
+    overlays: tf === '5m' && sr ? chart.emaOverlays(sr, cs, opts.cutAt ?? Infinity) : [],
+    ichi: ichiOf(s), showIchi: s.chartIchi, fib: s.chartFib, fibLeg: 'fibLeg' in opts ? opts.fibLeg : (sr?._lv?.leg ?? null), subtitle, minTouches: s.chartMinTouches ?? 4,
   });
 }
+
+// Kart grafiğinde zaman dilimi geçişi: diğer dilimler yalnız düğmeye basılınca çizilir (DB yok, REST yok)
+const cardCharts = chartTf.createCardCharts({
+  getSeries: sym => series.get(sym),
+  render: (sr, o) => chartOf(sr, settings.get(), o.level, o.levels, o.subtitle, o.candles, { tf: o.tf, fibLeg: o.fibLeg, cutAt: o.cutAt }),
+});
 
 function onKline(symbol, tf, k, isFinal) {
   if (!isFinal || tf !== '1m') return;
@@ -820,7 +836,7 @@ async function main() {
     const sr = series.get(sym), s0 = settings.get();
     if (!sr || !s0.chart) return null;
     return chartOf(sr, s0, level, levels, 'Anlık');
-  } });
+  }, cardChartFor: (id, tf) => cardCharts.chartFor(id, tf, chart.candlesFromSeries) });
   console.log(`[GRAFİK] ${chart.available() ? `açık (${settings.get().chartTf} · Ichimoku bulutu · Fibonacci)` : 'KAPALI — @napi-rs/canvas yüklenemedi, kartlar grafiksiz gider'}`);
 
   console.log('Evren belirleniyor...');
