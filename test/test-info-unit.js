@@ -96,9 +96,7 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   assert.strictEqual(tr.log('X').length, 2);
   { const t2 = eng.createTracker();
     assert(t2.news('Y', snap(), { tfs: ['3m'] }, s)[0] === 'İlk kart');
-    t2.commitExtra('Y', snap());
-    assert(!t2.news('Y', snap(), { tfs: ['3m'], setup: true }, s).some(x => x.startsWith('İlk')), 'trig.setup → İlk satırı yok');
-    assert(t2.news('Y', snap(), { tfs: ['3m'] }, s)[0] === 'İlk RSI kartı (⭐ kurulum kartından sonra)', 'xs>0 → İlk RSI kartı'); }
+    assert(!('commitExtra' in t2), '⭐ kurulum kartı kaldırıldı (15.12.2026)'); }
   tr.observe15m('X', 80, s); assert(tr.news('X', snap(), { tfs: [] }, s).length === 0 || true);
   tr.observe15m('X', 74, s);
   n = tr.news('X', snap(), { tfs: ['3m'] }, s); assert(n[0].startsWith('İlk kart'));
@@ -690,15 +688,15 @@ const MIN = 60e3; const s = { ...cfg.info, rsiMin: 90, resetRsi: 75 }; const R =
   ok('v3 kurulum puanı: 5 şart tek tek + sınır + null + deterministik; CANDS "v3 S≥4"');
 }
 
-// ── Eski info-settings.json: silinen anahtarlar (gradeBy, grade2/3/4Min, sepATR) yok sayılır, diğerleri okunur; yeni menü 35 ayar (🌐 tradfiMinVolumeM dahil) (derece v5: 🏅 Derece 17 ayar) ──
+// ── Eski info-settings.json: silinen anahtarlar (gradeBy, grade2/3/4Min, sepATR) yok sayılır, diğerleri okunur; yeni menü 34 ayar (🌐 tradfiMinVolumeM dahil; 15.12.2026 setupCards kaldırıldı) (derece v5: 🏅 Derece 17 ayar) ──
 { const f = require('path').join(require('os').tmpdir(), `old-info-settings-${process.pid}.json`);
   fs.writeFileSync(f, JSON.stringify({ values: { gradeBy: 'liste', grade2Min: 4, grade3Min: 6, grade4Min: 8, sepATR: 1, rsiMin: 91, flowK: 7 } }));
   const st = createSettings({ file: f }); st.load(); const v = st.get();
   assert(!('gradeBy' in v) && !('grade2Min' in v) && !('grade4Min' in v) && !('sepATR' in v), 'silinen anahtarlar yok sayıldı');
   assert.strictEqual(v.rsiMin, 91); assert.strictEqual(v.flowK, 7); assert.strictEqual(v.minTFs, cfg.info.minTFs, 'dosyada olmayan ayar varsayılanı alır');
   assert.strictEqual(v.tradfiMinVolumeM, 0.5, 'eski dosyada olmayan tradfiMinVolumeM varsayılanı (0.5) alır');
-  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 35, 'menüde 35 ayar'); fs.unlinkSync(f);
-  ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 35 ayar'); }
+  assert.strictEqual(st.defs.filter(d => d.menu !== false).length, 34, 'menüde 34 ayar'); fs.unlinkSync(f);
+  ok('Eski ayar dosyası (gradeBy/grade2-4Min/sepATR) açılışta yok sayıldı, diğer değerler okundu; menüde 34 ayar'); }
 
 // ── Seri direnç istisnası (03.12.2026): seride derece ≤ en yüksek olsa da yeni dirence dayanma ──
 { const { gen, agg } = require('./gen'); const D = 1440, start = Date.UTC(2026, 0, 1), days = 42;

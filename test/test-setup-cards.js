@@ -1,10 +1,10 @@
 'use strict';
-// ⭐ v3 B kurulum kartı: aday anında karar (eventLog.takeSetup) → eng.setupCard (canlı processCandle0 ve backtest aynı sıra)
-// (a) kurulum kartı çıkar  (b) aynı pompada ikinci yok  (c) aynı mumda kart varsa tek kart + ⭐
-// (d) setupCards=false → kartlar ve kayıtlar birebir aynı  (e) canlı karar = kayıttaki v3B (aynı akış)
+// v3 kurulum: ⭐ kurulum kartı 15.12.2026'da kaldırıldı (kullanıcı kararı; yerine long kurulum kaydı, test-long-setup).
+// Kalan: tepeler.csv v3S/v3B gölge kaydı, kart anı v3S bilgi satırı, v3Next, cards setup/setupS/setupPump/v3S kolonları (eski satırlar için).
+// (a) kart yolu yok (setupCard / takeSetup / commitExtra / setupCards ayarı)  (b) v3B kaydı sürer
 const REPO = require('path').resolve(__dirname, '..'); const assert = require('assert');
 const { Series } = require(`${REPO}/src/series`); const cfg = require(`${REPO}/src/config`);
-const ON = { ...cfg.info, setupCards: true };   // 1.12.2026: varsayılan kapalı; kurulum hattı testleri açıkken çalışır
+const ON = { ...cfg.info };
 const { createDropLedger, v3Next } = require(`${REPO}/src/eventLog`);
 const eng = require(`${REPO}/src/infoEngine`);
 const { formatCard } = require(`${REPO}/src/infoCard`);
@@ -21,10 +21,9 @@ const pathV = [...pump, ...seg(106.3, 109, 20), ...seg(109, 107, 80), ...seg(107
 const SC4 = { rsi_1m: 90, bbB_15m: 1.4, stochCross: 'down', volx_3m: 4, liqShortPct15: null };   // S = 4 (liq yok, backtest gibi)
 
 /**
- * Canlı processCandle0 / infoBacktest.runSymbol sırası: step → noteCard → observe → takeSetup → setupCard (mode 'setup')
- * mode 'base': kurulum hattı hiç yok (bu değişiklikten önceki davranış)
+ * Canlı processCandle0 / infoBacktest.runSymbol sırası: step → noteCard → observe (kurulum kartı yolu yok)
  */
-function run({ s = ON, mode = 'setup', inject = () => SC4, skip = [], tailMut = null, pre = null } = {}) {
+function run({ s = ON, inject = () => SC4, skip = [], tailMut = null } = {}) {
   const all = [...hist, ...pathV];
   if (tailMut != null) for (let i = tailMut; i < all.length; i++) all[i] = all[i] * 1.5 + 7;   // kart mumundan SONRAKİ mumlar değişir
   const m1 = all.map((c, i) => candle(i, c, i ? all[i - 1] : c));
@@ -37,221 +36,46 @@ function run({ s = ON, mode = 'setup', inject = () => SC4, skip = [], tailMut = 
   let nth = 0;
   const L = createDropLedger({ ...cfg.events, onCandidate: (sr, e) => { Object.assign(e.feat, inject(nth++, e)); } });
   const trk = eng.createTracker(); const ctx = {};
-  const ev = [], cards = [], decisions = [], stepAt = new Map(), perCandle = [];
+  const ev = [], cards = [], stepAt = new Map(), perCandle = [];
   for (const c of m1.filter(c => c.t >= T0)) {
     if (skip.includes((c.t - T0) / MIN)) continue;
-    if (pre && c.t === t0 + pre.at * MIN) trk.commitExtra('SETUPUSDT', { t: c.t - MIN, price: 100 });   // sentetik tek başına kurulum kartı (step'ten önce)
     const closed = S.apply1m(c);
     let card = eng.step(S, closed, s, trk, ctx);
     if (card) { stepAt.set(card.t, card); L.noteCard('SETUPUSDT', card.t, card.grade); }
     ev.push(...L.observe(S, s, ctx));
-    if (mode === 'setup') {
-      const su = L.takeSetup('SETUPUSDT');
-      if (su) { decisions.push(su); const had = card; card = eng.setupCard(S, s, trk, ctx, su, card); if (card && !had) L.noteCard('SETUPUSDT', card.t, card.grade); }
-    }
     let n = 0;
     if (card) { cards.push(card); n++; }
     perCandle.push(n);
   }
-  return { ev: ev.sort((a, b) => a.t - b.t), cards, decisions, stepAt, perCandle, T0, S };
+  return { ev: ev.sort((a, b) => a.t - b.t), cards, stepAt, perCandle, T0, S };
 }
 
 const view = c => ({ ...compact(c), text: formatCard(c, cfg.info, { now: c.t }).text, details: formatCard(c, cfg.info, { now: c.t }).details, silent: c.silent, id: c.id });
 
-// ── (a) + (b) + (e): kurulum kartı, pompa tekilliği, canlı karar = kayıttaki v3B ──
-const A = run();
+
+// ── (a) + (b): kart yolu yok, v3B kaydı sürer ──
 {
-  const rec = A.ev.filter(e => e.feat.v3B === 1).map(e => e.id);
+  for (const k of ['setupCard', 'setupText', 'SETUP_RSI_REQUIRED']) assert(!(k in eng), 'infoEngine.' + k + ' kaldırıldı');
+  const trk = eng.createTracker();
+  for (const k of ['commitExtra', 'afterSetup', 'useAfterSetup']) assert(!(k in trk), 'tracker.' + k + ' kaldırıldı');
+  assert(!('takeSetup' in createDropLedger({ ...cfg.events })), 'eventLog.takeSetup kaldırıldı');
+  assert(!('setupCards' in cfg.info), 'config setupCards kaldırıldı');
+  const { DEFS } = require(`${REPO}/src/infoSettings`);
+  assert(Array.isArray(DEFS) && !DEFS.some(x => x.key === 'setupCards'), '/ayarlar setupCards yok');
+  const lo = { ...cfg.info, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false };
+  const A = run({ s: lo });
+  const rec = A.ev.filter(e => e.feat.v3B === 1);
   assert.strictEqual(rec.length, 2, 'kayıtta iki pompa → iki v3B: ' + rec.length);
-  // (e) pompa başına eşleşme: her kayıttaki v3B için aynı pompada (≤ 60 dk önce, araya kayıt boşluğu yok) tam bir canlı karar.
-  // Karar ya aynı adaydadır (kesin) ya da seyreltmeyle ATLANAN (kayıtta satırı olmayan) daha erken bir adaydadır (bilinen fark, e2).
-  assert.strictEqual(A.decisions.length, rec.length, '(e) karar sayısı = kayıttaki v3B sayısı');
-  const recRows = new Set(A.ev.map(e => e.id));
-  let exact = 0, shifted = 0;
-  A.decisions.forEach((d, i) => {
-    const rb = A.ev.find(x => x.id === rec[i]);
-    if (d.id === rec[i]) { exact++; const e = rb; assert.strictEqual(d.S, e.feat.v3S, '(e) S aynı'); assert.strictEqual(d.pumpPct, e.feat.pumpPct, '(e) pompa aynı'); }
-    else {
-      shifted++;
-      assert(!recRows.has(d.id), '(e) farklı aday ise kayıtta satırı olmayan (atlanan) aday olmalı: ' + d.id);
-      assert(d.t < rb.t && rb.t - d.t < 60 * MIN, '(e) aynı pompada, kayıttan önce');
-      assert(!A.ev.some(x => x.t > d.t && x.t < rb.t && x.feat.v3S >= 4 && x.feat.pumpPct >= 5), '(e) arada uygun kayıt yok');
-    }
-    assert.deepStrictEqual(d.flags, ['v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3']);
-  });
-  assert(exact >= 1, '(e) en az bir pompada karar ile kayıt aynı aday');
-  R.push(`ℹ️ (e) bu akışta ${exact} pompada aynı aday, ${shifted} pompada karar atlanan erken adayda (kayıttan ${A.decisions.map((d, i) => (A.ev.find(x => x.id === rec[i]).t - d.t) / MIN).join('/')} dk önce)`);
-  const sc = A.cards.filter(c => c.trig.setup);
-  assert.strictEqual(sc.length, 2, '(a)(b) pompa başına tek kurulum kartı: ' + sc.length);
-  assert.deepStrictEqual(sc.map(c => c.t), A.decisions.map(d => d.t), 'kart t = aday t (tc kapanışı)');
-  assert(A.perCandle.every(n => n <= 1), '(c) mum başına en fazla bir kart');
-  for (const c of sc) {
-    assert.strictEqual(c.silent, false, 'kurulum kartı hep sesli');
-    assert(c.tags.includes('#KURULUM'), 'etiket');
-    assert.strictEqual(c.setup.S, 4); assert(c.setup.pumpPct >= 5);
-    const f = formatCard(c, cfg.info, { now: c.t });
-    assert(/🔔: Kart \d+ · ⭐ Kurulum/.test(f.text), '🔔 satırı: ' + f.text.split('\n')[1]);
-    assert(f.details.includes('• ⭐ v3 kurulumu: S 4/5 (1dk RSI ≥85 · 15dk BB %B&gt;1 · 5dk Stoch aşağı · 3dk hacim ≥3 kat) · pompa %'), 'Detay satırı (esc): ' + f.details);
-    assert(f.text.length < 4000 && f.details.length < 4000);
-    if (!A.stepAt.has(c.t)) assert.strictEqual(c.bypassBy, c.snapOk ? '' : 'setup', 'tek başına kurulum kartı: bypassBy setup');
-  }
-  ok(`(a)(b)(e) ${sc.length} kurulum kartı (pompa başına 1, sesli, #KURULUM, ⭐ satırı), canlı karar ile kayıttaki v3B pompa başına eşleşti (${rec.length}/${rec.length})`);
-}
-
-// ── (d) setupCards=false: kurulum hattı hiç yokmuş gibi (kartlar + kayıtlar birebir) ──
-{
-  const off = { ...cfg.info, setupCards: true, setupCards: false };
-  const B = run({ s: off, mode: 'base' }), C = run({ s: off, mode: 'setup' });
-  assert(B.cards.length > 0, 'test geçerli: normal kartlar var');
-  assert.deepStrictEqual(C.cards.map(view), B.cards.map(view), '(d) kart çıktıları birebir aynı');
-  assert.deepStrictEqual(C.ev, B.ev, '(d) tepe kayıtları birebir aynı');
-  assert(C.decisions.length === 2, 'karar yine hesaplanır, kart çıkmaz');
-  // çok kartlı akış (düşük eşik + ⚡): yine birebir
-  const offLo = { ...off, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1 };
-  const B2 = run({ s: offLo, mode: 'base' }), C2 = run({ s: offLo, mode: 'setup' });
-  assert(B2.cards.length >= 20, 'çok kart: ' + B2.cards.length);
-  assert.deepStrictEqual(C2.cards.map(view), B2.cards.map(view), '(d) çok kartlı akışta da birebir'); assert.deepStrictEqual(C2.ev, B2.ev);
-  // açıkken de mevcut kartların hiçbiri eksilmez: base'deki her kart (t) açık koşuda da var, derece aynı
-  const on = run({ s: ON, mode: 'setup' }), base = run({ s: ON, mode: 'base' });
-  for (const b of base.cards) { const x = on.cards.find(c => c.t === b.t); assert(x, 'mevcut kart eksilmedi: ' + b.t); assert.strictEqual(x.grade, b.grade); assert.strictEqual(x.snap.grade, b.snap.grade); }
-  // çok kartlı akışta tek başına kurulum kartları: mevcut kartların hiçbiri eksilmez, içerikleri (yenilikler) aynı kalır
-  const lo2 = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false };
-  const on2 = run({ s: lo2, mode: 'setup' }), base2 = run({ s: lo2, mode: 'base' });
-  const alone = on2.cards.filter(c => c.trig.setup && !on2.stepAt.has(c.t));
-  assert(alone.length >= 1, 'test geçerli: tek başına kurulum kartı var');
-  for (const b of base2.cards) {
-    const x = on2.cards.find(c => c.t === b.t); assert(x, 'çok kartlı: mevcut kart eksilmedi');
-    // "⭐ Kurulum kartından … sonra" işareti tasarım gereği yalnız kurulum açıkken eklenir (afterSetup); diğer yenilikler aynı
-    const noAfter = n => n.filter(t => !t.startsWith('⭐ Kurulum kartından'));
-    assert.strictEqual(x.grade, b.grade); assert.deepStrictEqual(noAfter(x.trig.setup ? x.news.slice(1) : x.news), b.news, 'yenilikler aynı (seri durumu değişmedi)');
-  }
-  assert.strictEqual(on2.cards.length, base2.cards.length + alone.length);
-  // doğrudan: hazır seride tek başına kurulum kartı tracker'ı seri içine almaz
-  const trk = eng.createTracker(), su = { id: 'z', t: 0, S: 4, flags: ['v3_rsi1m'], pumpPct: 6 };
-  const k1 = eng.setupCard(on2.S, lo2, trk, {}, su, null), k2 = eng.setupCard(on2.S, lo2, trk, {}, su, null);
-  assert(k1 && k2 && k1.seq === 1 && k2.seq === 2, 'kart numarası ilerler');
-  assert.strictEqual(trk.active('SETUPUSDT'), false, 'seri başlamadı (seri içi patlama açılmaz)'); assert.strictEqual(trk.maxGrade('SETUPUSDT'), 0, 'seri en yüksek derecesi değişmedi');
-  assert(!k1.news.concat(k2.news).some(n => n.startsWith('İlk')), 'kurulum kartı RSI kartı değil: "İlk ..." satırı yok');
-  assert.strictEqual(on.cards.length, base.cards.length + on.cards.filter(c => c.trig.setup && !base.cards.some(b => b.t === c.t)).length, 'fark yalnız tek başına kurulum kartları');
-  ok(`(d) setupCards=false: ${B.cards.length} + ${B2.cards.length} kart ve ${B.ev.length} tepe kaydı birebir aynı; açıkken ${base.cards.length} mevcut kartın hepsi aynı derecede duruyor`);
-}
-
-// ── (c) aynı mumda normal kart: düşük RSI eşiğiyle step pompa boyunca kart üretir → kurulum ayrı mesaj değil, o karta ⭐ ──
-{
-  const lo = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false };   // ⚡ her pompa mumunda kart; ses yalnız derece ≥ 3 / kurulum
-  const base0 = run({ s: lo, mode: 'base' });
-  // S ≥ 4 yalnız normal kartın çıktığı mumlardaki adaylara (pompa ≥ %5): kurulum kararı tam o mumda düşer
-  const cardT = new Set(base0.cards.map(c => c.t));
-  const inj = (i, e) => (cardT.has(e.t) && e.feat.pumpPct >= 5 ? SC4 : { ...SC4, volx_3m: 1 });
-  const base = run({ s: lo, mode: 'base', inject: inj }), on = run({ s: lo, mode: 'setup', inject: inj });
-  assert.deepStrictEqual(base.cards.map(view), base0.cards.map(view), 'enjeksiyon kartları değiştirmez (kayıt alanı)');
-  const merged = on.cards.filter(c => c.trig.setup && on.stepAt.get(c.t) === c);
-  assert(merged.length >= 1, 'test geçerli: en az bir kurulum aynı mumdaki karta eklendi');
-  for (const c of merged) {
-    const b = base.cards.find(x => x.t === c.t);
-    assert(b, 'aynı mumda normal kart vardı');
-    assert.strictEqual(c.seq, b.seq, 'kart numarası değişmedi (ikinci kart yok)');
-    assert.strictEqual(c.bypassBy, b.bypassBy, 'bypassBy normal kartınki');
-    assert.strictEqual(c.silent, false); assert.strictEqual(b.silent, !(b.grade >= 3), 'normal hali'); assert(c.tags.includes('#KURULUM'));
-    assert.deepStrictEqual(c.news.slice(1), b.news, 'yalnız ⭐ satırı eklendi'); assert(c.news[0].startsWith('⭐ v3 kurulumu: S 4/5'));
-    assert(/⭐ Kurulum/.test(formatCard(c, lo, { now: c.t }).text));
-  }
-  assert(on.perCandle.every(n => n <= 1), 'mum başına en fazla bir mesaj');
-  assert.strictEqual(on.cards.length, base.cards.length + on.cards.filter(c => c.trig.setup && !on.stepAt.has(c.t)).length);
-  // doğrudan: setupCard aynı nesneyi döner, iki kez çağrılsa da tek satır
-  const card = base.cards[base.cards.length - 1], n0 = card.news.length;
-  const su = { id: 'x', t: card.t, S: 5, flags: ['v3_rsi1m', 'v3_bb15', 'v3_stoch5', 'v3_vol3', 'v3_liq'], pumpPct: 7.25 };
-  const r1 = eng.setupCard(null, lo, eng.createTracker(), {}, su, card), r2 = eng.setupCard(null, lo, eng.createTracker(), {}, su, card);
-  assert(r1 === card && r2 === card && card.news.length === n0 + 1 && card.tags.filter(t => t === '#KURULUM').length === 1);
-  assert.strictEqual(card.news[0], '⭐ v3 kurulumu: S 5/5 (1dk RSI ≥85 · 15dk BB %B>1 · 5dk Stoch aşağı · 3dk hacim ≥3 kat · short likidasyon) · pompa %7.3');
-  assert.deepStrictEqual(card.setup, { S: 5, flags: su.flags, pumpPct: 7.25 });
-  ok(`(c) ${merged.length} kurulum aynı mumdaki karta eklendi: tek mesaj, aynı kart no., ⭐ satırı başta, sesli`);
-}
-
-// ── seri durumu: tek başına kurulum kartı tracker'ın seri durumunu (last, maxGrade, active) değiştirmez ──
-{
-  const trk = eng.createTracker(), snap = { t: t0, price: 1 };
-  assert.strictEqual(trk.commitExtra('X', snap), 1); assert.strictEqual(trk.active('X'), false); assert.strictEqual(trk.maxGrade('X'), 0);
-  trk.observe15m('X', 10, { resetRsi: 50 }); assert.strictEqual(trk.commitExtra('X', snap), 1, '15m RSI sıfırlaması kurulum sayacını da sıfırlar');
-  ok('tracker.commitExtra: yalnız kart numarası; seri durumu (active/maxGrade) aynı');
-}
-
-{ // entegrasyon (step → setupCard akışı): tek başına kurulum kartından ≤ 60 dk sonra gelen normal kart işareti alır
-  const lone = A.cards.filter(c => c.trig.setup && !A.stepAt.has(c.t)), marked = A.cards.filter(c => c.trig.afterSetup);
-  assert(lone.length >= 1 && marked.length >= 1, 'akışta kurulum sonrası kart var');
-  for (const c of marked) {
-    const prev = lone.filter(x => x.t < c.t && c.t - x.t <= 3600_000).pop(); assert(prev && !c.trig.setup, 'önceki tek başına kurulum var, kart normal');
-    const mn = Math.floor((c.t - prev.t) / 60000), pc = (c.price - prev.price) / prev.price * 100;
-    assert(c.tags.includes('#KURULUMSONRASI') && c.news.includes(`⭐ Kurulum kartından ${mn} dk sonra · fiyat kurulumdan ${pc > 0 ? '+' : pc < 0 ? '−' : ''}%${Math.abs(pc).toFixed(2)}`), c.news.join('|'));
-    assert(/⭐ Kurulum sonrası/.test(formatCard(c, cfg.info, { now: c.t }).text));
-  }
-  { // akışta aynı kurulumun işaretini taşıyan ikinci kart olmamalı
-    const seen = new Set(); for (const c of marked) { const prev = lone.filter(x => x.t < c.t && c.t - x.t <= 3600_000).pop(); assert(!seen.has(prev.t), 'kurulum başına tek işaret'); seen.add(prev.t); } }
-  assert(A.cards.filter(c => !c.trig.afterSetup).every(c => !c.tags.includes('#KURULUMSONRASI')));
-}
-// ── ⭐ Kurulum sonrası işareti: tek başına kurulum kartından ≤ 60 dk sonra gelen normal kart ──
-{
-  const MINm = 60_000, lo = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false }, base = run({ s: lo, mode: 'base', inject: () => SC4 }), c0 = base.cards[base.cards.length - 1];
-  const mk = () => { const trk = eng.createTracker(); trk.commitExtra('X', { t: t0, price: 100 }); return trk; };
-  // (a) 5 dk sonra: işaret + doğru dk / yüzde
-  const ra = mk().afterSetup('X', t0 + 5 * MINm, 103.5); assert(ra.min === 5 && Math.abs(ra.pct - 3.5) < 1e-9, '(a) 5 dk sonra');
-  const rb = mk().afterSetup('X', t0 + 60 * MINm, 95); assert(rb.min === 60 && Math.abs(rb.pct + 5) < 1e-9, '60 dk dahil');
-  // (b) 61 dk sonra: yok
-  assert.strictEqual(mk().afterSetup('X', t0 + 61 * MINm, 103), null, '(b) 61 dk sonra yok');
-  // (c) kurulum kartı yok: yok
-  assert.strictEqual(eng.createTracker().afterSetup('X', t0, 100), null, '(c) kurulum yok');
-  // (d) birleşik ⭐ (setupCard card ile; commitExtra çağrılmaz): işaret yok
-  { const trk = eng.createTracker(), card = JSON.parse(JSON.stringify(base.cards[0])); card.trig = { ...card.trig, setup: false }; card.tags = card.tags.filter(x => x !== '#KURULUM');
-    const su = { id: 'x', t: card.t, S: 4, flags: ['v3_rsi1m'], pumpPct: 7 };
-    eng.setupCard(null, lo, trk, {}, su, card); assert.strictEqual(trk.afterSetup('X', card.t + 5 * MINm, 100), null, '(d) birleşik ⭐ sonrası yok'); }
-  // sıfırlama (15m RSI düşük) işareti de siler
-  { const trk = mk(); trk.observe15m('X', 10, { resetRsi: 50 }); assert.strictEqual(trk.afterSetup('X', t0 + MINm, 100), null, 'reset siler'); }
-  // ilk karttan sonra tüketilir; yeni kurulum kartı bir kez daha açar
-  { const trk = mk(); assert(trk.afterSetup('X', t0 + 5 * MINm, 101), 'ilk kart işaretli'); trk.useAfterSetup('X');
-    assert.strictEqual(trk.afterSetup('X', t0 + 10 * MINm, 101), null, 'ikinci kart işaretsiz');
-    trk.commitExtra('X', { t: t0 + 20 * MINm, price: 100 }); assert(trk.afterSetup('X', t0 + 25 * MINm, 101), 'yeni kurulum yeniden açar');
-    trk.useAfterSetup('X'); assert.strictEqual(trk.afterSetup('X', t0 + 26 * MINm, 101), null, 'yine bir kez'); trk.useAfterSetup('YOK'); }
-  // akış (step): kurulum kartından sonra art arda gelen normal kartlarda yalnız ilki işaret taşır
-  { const lo2 = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.13, cardSound: false };
-    const F = run({ s: lo2, mode: 'base', pre: { at: 3091 } });
-    const win = F.cards.filter(c => c.t >= t0 + 3091 * MINm && c.t <= t0 + 3150 * MINm), am = win.filter(c => c.trig.afterSetup);
-    assert(win.length >= 4, 'pencerede en az 4 normal kart: ' + win.length);
-    assert(am.length === 1 && win.indexOf(am[0]) <= 1, 'pencerede tek işaretli kart, ilk uygun kartta: ' + am.length);
-    assert(win.slice(win.indexOf(am[0]) + 1).length >= 3 && win.slice(win.indexOf(am[0]) + 1).every(c => !c.tags.includes('#KURULUMSONRASI') && !c.news.some(n => n.startsWith('⭐ Kurulum kartından'))), 'sonraki kartlarda etiket/yenilik yok'); }
-  // kart etiketi: 🔔 satırı + ⭐ satırı; yokken metin birebir aynı
-  const plainTxt = formatCard(c0, lo, { now: c0.t }), mark = { min: 5, pct: -1.234 };
-  const c1 = { ...c0, trig: { ...c0.trig, afterSetup: mark }, news: [...c0.news, '⭐ Kurulum kartından 5 dk sonra · fiyat kurulumdan −%1.23'] };
-  const f1 = formatCard(c1, lo, { now: c0.t });
-  assert(/🔔:.*⭐ Kurulum sonrası/.test(f1.text) && !/⭐ Kurulum sonrası/.test(plainTxt.text), 'işaret yalnız afterSetup varken');
-  assert(f1.details.includes('⭐ Kurulum kartından 5 dk sonra · fiyat kurulumdan −%1.23'));
-  assert.deepStrictEqual(formatCard({ ...c0 }, lo, { now: c0.t }), plainTxt, '(c) işaretsiz metin birebir aynı');
-  ok('⭐ Kurulum sonrası: 5 dk → +dk/%; 60 dk dahil, 61 dk yok; kurulum yok → yok; birleşik ⭐ → yok; reset siler; 🔔 + yenilik satırı');
-}
-
-// ── başlık: RSI şartı yok + kurulum → '⭐ #SYM — Kurulum'; RSI'lı kurulum ve normal kart değişmez ──
-{
-  const lo = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false };
-  const base = run({ s: lo, mode: 'base', inject: () => SC4 }), c0 = base.cards[base.cards.length - 1];
-  const head = c => formatCard(c, lo, { now: c.t }).text.split(/\r?\n/)[0];
-  const mk = (rsiOk, setup, extra = {}) => ({ ...c0, ...extra, snap: { ...c0.snap, rsiOk }, trig: { ...c0.trig, ...(setup ? { tfs: [], burst: null, move: null } : {}), setup: setup ? { s: 4 } : undefined } });   // tek başına kurulum: tetik yok
-  assert.strictEqual(head(mk(false, true)), `⭐ <b>#SETUPUSDT — Kurulum</b>`, 'RSI yok + kurulum: ' + head(mk(false, true)));
-  assert.strictEqual(head(mk(undefined, true)), `⭐ <b>#SETUPUSDT — Kurulum</b>`, 'rsiOk yok + kurulum');
-  const withRsi = head(mk(true, true)), normal = head(mk(true, false)), normalNoRsi = head(mk(false, false));
-  assert(/^(🔴|🟢|⚪)+ <b>#SETUPUSDT — RSI<\/b>$/.test(withRsi), 'RSI\'lı kurulum değişmedi: ' + withRsi);
-  assert(/^(🔴|🟢|⚪)+ <b>#SETUPUSDT — RSI<\/b>$/.test(normal), 'normal kart değişmedi: ' + normal);
-  assert(/^(🔴|🟢|⚪)+ <b>#SETUPUSDT — RSI<\/b>$/.test(normalNoRsi), 'kurulumsuz kart değişmedi');
-  // birleşik kart (kurulum + patlama / RSI tf'si / hareket): başlık eskisi gibi kalır
-  for (const trig of [{ burst: { dir: 'up' } }, { move: { pct: 3 } }, { tfs: ['5m'] }]) {
-    const comb = { ...c0, snap: { ...c0.snap, rsiOk: false }, trig: { ...c0.trig, tfs: [], burst: null, move: null, ...trig, setup: { s: 4 } } };
-    assert(/^(🔴|🟢|⚪)+ <b>#SETUPUSDT — RSI<\/b>$/.test(head(comb)), 'birleşik kart başlığı değişmedi: ' + head(comb));
-  }
-  assert.strictEqual(head(mk(false, true, { symbol: 'A<B' })), '⭐ <b>#A&lt;B — Kurulum</b>', 'esc korunur');
-  ok('başlık: RSI şartı yok + kurulum → "⭐ #SYM — Kurulum"; RSI\'lı kurulum ve normal kart "— RSI" aynı; esc korunur');
+  assert(rec.every(e => e.feat.v3S >= 4 && e.feat.pumpPct >= 5 && e.feat.cfgSetupVer === 1));
+  assert(A.cards.length > 0 && A.cards.every(c => !c.trig.setup && !c.trig.afterSetup && !c.tags.includes('#KURULUM') && !c.tags.includes('#KURULUMSONRASI')), 'kartta kurulum izi yok');
+  const txt = A.cards.map(c => formatCard(c, lo, { now: c.t }).text).join('\n');
+  assert(!/Kurulum/.test(txt), 'kart metninde kurulum yok');
+  ok(`kart yolu kaldırıldı (setupCard/takeSetup/commitExtra/setupCards yok); v3B kaydı sürüyor (${rec.length} pompa), ${A.cards.length} kartta kurulum izi yok`);
 }
 
 // ── kart anı v3 bilgi satırı + v3S: (a) satır var, ck.score aynı (b) tepe kaydıyla aynı mumda eşit (c) look-ahead yok ──
 {
-  const lo = { ...cfg.info, setupCards: true, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false };
+  const lo = { ...cfg.info, rsiMin: 55, rsiMin2: 60, minTFs: 1, levelRequired: false, moveAlertPct: 0.1, cardSound: false };
   const { v3Features } = require(`${REPO}/src/peakFeatures`); const { setupScore } = require(`${REPO}/src/setupScore`);
   const A = run({ s: lo, inject: () => SC4 });
   const withV3 = A.cards.filter(c => c.v3 && c.v3.v3S != null);
@@ -293,34 +117,6 @@ const A = run();
   ok('v3 look-ahead yok: kart mumundan sonrası değişince kartın v3\'ü aynı');
 }
 
-// ── (e2) karar ile kayıt farklılaşabilir mi: seyreltmeyle atlanan aday ──
-// Pompa sürerken "devam" adayı önceki kayıttan < sampleGapMin (5 dk) sonra kapanırsa kaydedilmez (kayıtta satırı yok).
-// İlk S≥4 adayı böyle atlanan aday olursa: canlı kart o adayda çıkar; kayıtta v3B aynı pompadaki sonraki KAYDEDİLEN adaya yazılır.
-// Pompada ikinci kurulum kartı YOK (x.v3card). Bu farkı ölç: S≥4'ü ilk kez atlanan bir adaya ver.
-{
-  // önce hangi adayların atlandığını bul (aynı akış, S=3: karar yok)
-  const probe = run({ inject: () => ({ ...SC4, volx_3m: 1 }) });
-  const recIds = new Set(probe.ev.map(e => e.id));
-  // newSample sırasını yeniden üret: her aday onCandidate'te bir kez görülür
-  const seen = []; run({ inject: (i, e) => { seen.push(e.id); return { ...SC4, volx_3m: 1 }; } });
-  const skipped = seen.filter(id => !recIds.has(id));
-  assert(skipped.length > 0, 'akışta seyreltmeyle atlanan aday var');
-  // ilk pompada pompa≥5 olan ilk adaydan sonraki ilk atlanan aday: S=4 yalnız ondan itibaren
-  const firstPump = probe.ev.filter(e => e.t < probe.ev[0].t + 120 * MIN && e.feat.pumpPct >= 5);
-  const target = skipped.find(id => Number(id.split('-')[1]) > firstPump[0].t);
-  assert(target, 'hedef atlanan aday');
-  const tT = Number(target.split('-')[1]);
-  const D = run({ inject: (i, e) => (e.t >= tT && e.t < tT + 40 * MIN ? SC4 : { ...SC4, volx_3m: 1 }) });   // yalnız ilk pompa
-  const recB = D.ev.filter(e => e.feat.v3B === 1);
-  assert.strictEqual(D.decisions[0].id, target, 'canlı karar atlanan adayda (kayıtta satırı yok)');
-  assert(!D.ev.some(e => e.id === target), 'atlanan aday kayıtta yok');
-  assert.strictEqual(recB.length, 1, 'kayıtta v3B aynı pompada sonraki kaydedilen adayda');
-  assert(recB[0].t > tT && recB[0].t - tT < 60 * MIN, 'aynı pompa');
-  assert.strictEqual(D.decisions.length, 1, 'pompada ikinci kurulum kartı yok');
-  assert.strictEqual(D.cards.filter(c => c.trig.setup).length, 1);
-  ok(`(e2) bilinen fark: ilk S≥4 aday seyreltmeyle atlanırsa kart o adayda (${(recB[0].t - tT) / MIN} dk önce), kayıtta v3B sonraki kaydedilen adayda; pompada yine tek kart`);
-}
-
 // ── v3Next saf: girdi değişmez; kayıttaki eski davranış (yeni pompa ≥ 60 dk, ilk S≥4 + pompa≥5) ──
 {
   const e = (t, S, pump) => ({ t, feat: { pumpPct: pump } }), sc = S => ({ v3S: S });
@@ -334,7 +130,7 @@ const A = run();
   ok('v3Next: saf, pompa sınırı 60 dk, pompa ≥ %5, S ≥ 4');
 }
 
-// ── kayıt: eski cards tablosuna 3 ADD COLUMN (sonda), yazma/okuma, kartlar.csv son 3 kolon; ayar: eski dosyada varsayılan true ──
+// ── kayıt: eski cards tablosuna 3 ADD COLUMN (sonda), yazma/okuma, kartlar.csv son 3 kolon; ayar: eski dosyadaki setupCards yok sayılır ──
 {
   const fs = require('fs'); const SP = require('./_tmp');
   const f = `${SP}/setup-cards.db`; for (const x of [f, f + '-wal', f + '-shm']) { try { fs.unlinkSync(x); } catch { /* yok */ } }
@@ -364,10 +160,9 @@ const A = run();
   assert(!colsOf([{ a: 1 }]).includes('setup'), 'akis.csv (colsOf) kurulum kolonu almaz');
   st.close();
   const { createSettings } = require(`${REPO}/src/infoSettings`);
-  const sf = `${SP}/setup-settings.json`; fs.writeFileSync(sf, JSON.stringify({ values: { rsiMin: 90 } }));
-  const se = createSettings({ file: sf }); se.load(); assert.strictEqual(se.get().setupCards, false, 'eski ayar dosyası → varsayılan false (1.12.2026)'); assert.strictEqual(se.get().rsiMin, 90);
-  assert.strictEqual(cfg.info.setupCards, false);
-  ok('kayıt: eski tabloya setup/setupS/setupPump sonda eklendi, yazılıp okunuyor, kartlar.csv son 3 kolon; eski ayar dosyasında setupCards = false (1.12.2026 varsayılan kapalı)');
+  const sf = `${SP}/setup-settings.json`;
+  fs.writeFileSync(sf, JSON.stringify({ values: { rsiMin: 90, setupCards: true } }));   // 15.12.2026 öncesi dosya: kaldırılan anahtar yok sayılır
+  const se = createSettings({ file: sf }); se.load(); assert.strictEqual(se.get().setupCards, undefined, 'kaldırılan setupCards anahtarı yok sayılır'); assert.strictEqual(se.get().rsiMin, 90);
+  ok('kayıt: eski tabloya setup/setupS/setupPump sonda eklendi, yazılıp okunuyor, kartlar.csv son 3 kolon (eski satırlar için kalır); eski ayar dosyasındaki setupCards yok sayılır');
 }
-
 console.log('\n' + R.join('\n'));

@@ -105,26 +105,13 @@ Kartta 🔔 satırı `⚠️ Sahte kırılım` (ya da `⚠️ Sahte kırılım (
 · `#SAHTEKIRILIM`. Derece aynı hesapla. Aynı coinde bir SFP kartından sonra 30 dk yeni SFP kartı gelmez.
 Aynı coinde kartlar **#1, #2 …** diye numaralanır; kapanmış 15m RSI 75'in altına inince numara sıfırlanır.
 
-**⭐ v3 kurulum kartı** (`setupCards`, varsayılan **kapalı** (1.12.2026: H49 kartlarında tabandan iyi değildi, günde ~28 mesaj); açmak için `/ayarlar` → 📊 Kart → v3 kurulum ya da `/ayar setupCards true`;
-25.11.2026). Mevcut kart tetiklerinin hiçbiri değişmez; bu ek bir tetiktir. Bir pompa tepe adayı (tepe defteri) oluştuğu
-mumda v3 puanı **S ≥ 4/5** (1dk RSI ≥ 85 · 15dk Bollinger %B > 1 · 5dk Stoch RSI aşağı kesişim · 3dk hacim ≥ 3 kat ·
-son 15 dk short likidasyon > 0) **ve pompa ≥ %5** ise, o pompanın (sembolde adaylar arası < 60 dk) ilk böyle adayı için kart gelir.
-Kural `tepeler.csv` `v3B` ile aynıdır (`eventLog.v3Next`), karar aday anında eldeki veriyle verilir (likidasyon WebSocket
-belleğinden, eşzamanlı; REST ek verisi beklenmez). RSI kart şartı ve zorunlu filtreler aranmaz, seri içi "derece yükselmeli"
-kuralına takılmaz (`bypassBy = setup`); derece aynı hesapla. Her zaman **sesli**, `#KURULUM`. Aynı mumda normal bir kart
-zaten çıkıyorsa ikinci mesaj gitmez: o kartın 🔔 satırına `⭐ Kurulum` ve Detay listesine kurulum satırı eklenir.
-RSI kart şartı sağlanmadan, tek başına çıkan kurulum kartının başlığı `⭐ #SYM — Kurulum` olur (`⚪ … — RSI` değil); RSI şartı sağlanan kartlarda başlık aynı kalır.
-Tek başına kurulum kartı kart numarasını ilerletir ama serinin durumunu (son kart, en yüksek derece) değiştirmez, yani
-sonraki normal kartlar eskisi gibi gelir. Bilinen fark: pompa sürerken "devam" adayları en fazla 5 dk'da bir kaydedilir;
-pompanın ilk uygun adayı kaydedilmeyen bir aday ise kart o adayda (birkaç dk erken) çıkar, kayıttaki `v3B` aynı pompanın
-sonraki kaydedilen adayına yazılır; pompada yine tek kurulum kartı vardır. Bot yeniden başlarsa süren pompada ikinci kart çıkabilir.
-**⭐ Kurulum sonrası (#KURULUMSONRASI):** aynı sembolde son 60 dk içinde TEK BAŞINA çıkan ⭐ kurulum kartından sonra gelen normal RSI kartının 🔔 satırına `⭐ Kurulum sonrası`, yeniliklere `⭐ Kurulum kartından N dk sonra · fiyat kurulumdan %+x.xx` eklenir. Yalnız kurulumdan sonraki İLK normal karta (60 dk içinde) eklenir; sonraki kartlarda tekrarlanmaz, yeni tek başına kurulum kartı işareti yeniden bir kez açar (26.11.2026, kullanıcı kararı: gürültü). Aynı mumda birleşen (⭐ eklenen) kart sayılmaz; kart üretimi, ses, derece ve seri kuralı değişmez; yeni kolon yok. Gerekçe (H46–H47): kurulumdan sonra 60 dk içinde gelen RSI kartı 60 vaka, medyan +%5.6 daha yukarıda, 15 dk sonra aşağıda %73 (kurulum kartında %28); 4 dönemde RSI kartı daha iyi. Bellek: sembol başına 2 sayı (son kurulum t ve fiyatı).
+**⭐ v3 kurulum kartı kaldırıldı (15.12.2026, kullanıcı kararı):** 25.11–15.12.2026 arasında v3 B kuralıyla (v3 S ≥ 4/5 + pompa ≥ %5) ek kart çıkaran `setupCards` ayarı (1.12.2026'dan beri kapalıydı), `#KURULUM` / `#KURULUMSONRASI` etiketleri ve `⭐ Kurulum` / `⭐ Kurulum sonrası` satırları koddan çıktı. Yerine **long kurulum kaydı** geldi (yalnız kayıt, bkz. "Long kurulum kaydı"). v3 puanı kayıtta sürer: `tepeler.csv` `v3S`/`v3B` ve kart anı `v3S` (Detay'daki v3 satırı). `kartlar.csv`'deki `setup`, `setupS`, `setupPump` kolonları eski haftalarla kıyas için yerinde kalır; yeni satırlarda `setup` 0, diğerleri boştur. Eski ayar dosyasındaki `setupCards` anahtarı açılışta yok sayılır.
 
 ### Kartın içeriği
 Hızlı okunsun diye kısa ve her şey açıkta (açılır kutu yok):
 ```
 🔴🔴 #CVXUSDT — RSI                 ← daire sayısı = derece (v5: 5dk EMA21 ≥ %5 → 2 · + 1s RSI ≥ 80 → 3 · EMA ≥ %8 + 1s RSI ≥ 85 + 1dk/3dk MACD zayıf → 4; tavan yok)
-🔔: Kart 3 · ⭐ Dirençte   ← kaçıncı kart ve dirençte mi (sahte kırılımda "⚠️ Sahte kırılım", seri içinde "Seri sürüyor (şart dışı)", v3 kurulumunda "Kart 3 · ⭐ Kurulum")
+🔔: Kart 3 · ⭐ Dirençte   ← kaçıncı kart ve dirençte mi (sahte kırılımda "⚠️ Sahte kırılım", seri içinde "Seri sürüyor (şart dışı)")
 ⚠️ Sahte kırılım: … / 🚀 Fiyat keşfi: …   ← yalnız özel olay varsa (en fazla 2 satır)
 RSI 3dk: 86.1
 RSI 5dk: 88.4
@@ -182,7 +169,7 @@ Ayrıntılar bellekte tutulur (son 3000 kart); bot yeniden başlayınca eski kar
   ("2–3 tepe negatif yapıp çakarsa"). Son tepe 6 mumdan eskiyse sayılmaz. ≥2 ise `#NEGTEPE`.
 - **Hacim sayacı** (60 dk ve 15 dk): 1m gövde ≥ %1 / ≥ %1.5 ve hacim ≥ 2× (önceki 20 **dakikadaki** mumların ortalaması; veri boşluğunda bulunan mumlara bölünür, pencerenin yarısından az mum varsa sayılmaz);
   taker alış > %55 → alım, < %45 → satış, arası nötr. Art arda gelen patlama mumları tek patlama sayılır.
-- Hashtag'ler (Detay mesajında; dokununca o sınıftaki tüm kartlar listelenir): `#COIN #DERECE1/2/3/4 #DIRENCTE/#YAKLASIYOR #HACIM #SERI #SAHTEKIRILIM #FIYATKESFI #NEGTEPE #AYRISMA #TAKIP #KURULUM #KURULUMSONRASI`
+- Hashtag'ler (Detay mesajında; dokununca o sınıftaki tüm kartlar listelenir): `#COIN #DERECE1/2/3/4 #DIRENCTE/#YAKLASIYOR #HACIM #SERI #SAHTEKIRILIM #FIYATKESFI #NEGTEPE #AYRISMA #TAKIP`
 - **Bildirim:** her yeni kart sesli gelir (`/ayarlar` → "Kart sesli" kapatılırsa yalnız 🔴🔴🔴 ve takipteki coinler sesli).
 
 ### Grafik
@@ -331,7 +318,7 @@ ilk günlerde az örnek olur, backtest hemen geçmiş veriden verir.
 
 `/disaaktar [gün]` (yönetici) — tek **zip** **özelden** gelir (önce bota özelden bir kez /start yaz); içinde CSV'ler:
 `tepeler.csv` (tüm tepe adayları + `outcome`, tüm göstergeler), `kartlar.csv` (kartlar + kart anı göstergeleri — funding, 5dk ATR, 3/5dk ayrışma, OI 1s, 1s trend dahil — + 5/15/30/60 dk sonrası; `fwd_240_*` kolonu kalır, 02.12.2026'dan beri boş),
-`temaslar.csv` (seviye tepkisi), `dipler.csv` (dip defteri; kayıt varsa), `destekler.csv` (destek teması; kayıt varsa), varsa `yollar.csv`, `akis.csv` (alım-satım akışı pencereleri + 🐋 büyük işlem sayıları; akış kapalıysa yok). UTF-8, virgülle ayrılmış, ondalık nokta → Google Sheets / Excel / Python (pandas).
+`temaslar.csv` (seviye tepkisi), `dipler.csv` (dip defteri; kayıt varsa), `destekler.csv` (destek teması; kayıt varsa), `uzunlar.csv` (long kurulum kaydı; kayıt varsa), varsa `yollar.csv`, `akis.csv` (alım-satım akışı pencereleri + 🐋 büyük işlem sayıları; akış kapalıysa yok). UTF-8, virgülle ayrılmış, ondalık nokta → Google Sheets / Excel / Python (pandas).
 Her zip dosyası 30 MB'ın (30.000.000 bayt) altında kalır (parça 28 MB'ta kapanır, kalan pay başlık/kuyruk içindir; Telegram sınırı 50 MB); aşarsa kalan satırlar `…-2.zip`'e geçer (`tepeler-2.csv`).
 
 `yollar.csv` (zipte yalnız yol kaydı varsa; haftalık raporda da) — her kaydedilen tepe adayının tepeden sonraki **60 dakikasının** 1dk yolu (02.12.2026'dan önce 15 dk), stop/hedef sırası ve giriş gecikmesi ölçülebilsin diye. Yol takip bitişinde (60. dk) tamamlanır.
@@ -391,6 +378,21 @@ Long kurulumlarını ölçmek için iki **yalnız kayıt** defteri (25.11.2026).
 - Temas: önceki 1dk kapanış seviyenin %0,3'ten fazla üstündeydi, bu mumun dibi seviyenin %0,3 yakınına geldi ya da altına indi. Aynı seviye 60 dk'da bir.
 - Seviyeler: kartlardaki seviyeler (MA200/EMA200, 7/30 g en yüksek, günlük/haftalık bölge, trend çizgisi, 1s/4s tepe, Fib 0.236–0.786) + `30 günlük dip`, `7 günlük dip`, `4h dip`, `1h dip` (swing) + `Günlük VWAP` ve ±1/2/3σ. `lvTouches` 4s mumlarla ~100 günde test sayısı (seviye tepkisiyle aynı hesap; VWAP bandında o anki değer sabit kabul edilir).
 - `destekler.csv`: `id, symbol, time, name` (Fib oranı adın içinde), `kind, value, lvTouches` · `card`, `dip` (±5 dk kart / dip adayı) · `rsi3, rsi5, rsi15` · `emaGap` (3dk EMA21'e %) · `funding, btc1h` · `wick0` (temas mumunun dibinden kapanışına %) · `aboveMin` (fiyat seviyenin altına indikten sonra 1dk kapanışın seviyenin üstüne döndüğü ilk dk; temas mumu altına iğne atıp üstünde kapandıysa 0; hiç altına inmediyse ya da dönmediyse boş) · `brokeMin` (5dk kapanış seviyenin %0,3 altında; dk) · `held` (60. dk kapanış seviyenin üstünde) · `rally`, `rallyMin` (o ana kadarki dipten en yüksek tepki %, dk) · `up/dn/c` 5, 15, 30 ve `up, dn, c60` (seviyeye göre en yüksek / en düşük / kapanış %) · temas anı fotoğrafı: `rsi_<tf>` … `buy_<tf>` (1m–4h), VWAP kolonları (`avwLow_pct` hep boş), `liq*`, `basisPct`, `bbB_5m/15m/1h`, `cvdNet15/60`, `fromLow30`, `dayChg`, `breadth80`, `pumping`, `btc5`, `btc15`, `breadth20`, `dumping`, `q24h`, fiyat yapısı kolonları.
+
+### Long kurulum kaydı (`uzunlar.csv`)
+15.12.2026'dan beri yalnız kayıt tutuluyor. Telegram'a kart ya da bildirim gitmiyor. Short kartı, derece ve ses değişmedi. `src/longSetup.js` bu kaydı canlı döngüde destek temasından (`supportTouch`) çıkarıyor. Backtest destek temasını çalıştırmadığı için long kaydını da çalıştırmıyor.
+
+- **Tetik:** 1dk mum, **Günlük VWAP −2σ** ya da **−3σ** bandına üstten temas ediyor. Temas tanımı destekler.csv ile aynı. Her mum için en fazla 1 satır yazılıyor; iki bant birden değerse derin olan bant yazılıyor (`bands = 2|3`). Dayanak H50 (08–13.12.2026, analiz/h50-long-analiz.md): tabanı 4 dönemin 4'ünde geçen tek seviye bu bantlardı. Fark 15 dk'da −2σ için +6 puan, −3σ için +11 puan. Fib, EMA/MA200 ve swing dip/tepe tabanı geçmedi. Bu tek haftalık bir bulgu; kural değil, H51 ve sonrası için ölçüm.
+- **L puanı** `LS` = 5 bayrağın toplamı. Eşikler H50'den donduruldu; ayar değil, kayıtta `longVer = 1`.
+  - `L_s3`: temas −3σ bandında.
+  - `L_first`: coinin son 60 dk'daki ilk long adayı.
+  - `L_slow`: son 5 dk içinde (bu mum dahil) dip adayı yok. H50'de ±5 dk ölçülmüştü; canlıda ileriye bakılmadığı için yalnız geçmiş 5 dk sayılıyor. Dip adayı varsa `dip5 = 1`.
+  - `L_bb5`: 5dk Bollinger %B ≤ −0.22.
+  - `L_rsi15`: 15dk RSI ≤ 24.7.
+- **Kayıt:** `cards.db` `cards` tablosuna `kind = 'long'` olarak giriyor; yeni tablo ya da kolon yok. `price`, temas mumunun 1dk kapanışı (giriş). Kartlarla aynı takip 5/15/30/60 dk en düşük, en yüksek ve kapanışı **girişe göre %** yazıyor. Bu yalnız fiyat değişimi; kazanç ya da kayıp değil. Saklama ve haftalık silme kartlarla aynı.
+- **Görünürlük:** Long satırları `/gecmis`'te, `/istatistik`'te, panel kart listesinde ve takipte, `kartlar.csv`'de ve haftalık MD'nin "Kartlar" listesinde görünmüyor. Haftalık MD'nin dip defteri özetinde bir satır var: sayı, −3σ sayısı, 15 ve 60 dk sonra girişin üstünde %.
+- **`uzunlar.csv` kolonları:** `id, symbol, time, price, name, level, sigma, bands, LS, L_s3, L_first, L_slow, L_bb5, L_rsi15, dip5, lvDist` (girişin seviyeye %) `, lvTouches, below, wick0, rsi3, rsi5, rsi15, emaGap, bbB_5m, bbB_15m, rsi_1h, vwD_sig, funding, btc1h, btc15, breadth20, dumping, q24h, low/high/close 5·15·30·60, partial, longVer, buy_1h` (son kapanmış 1s mumun taker alış payı %; 15.12.2026'da eklendi, L puanına girmez; H51 izleme: destekte `rsi_15m ≤ 31.4` ve `buy_1h ≤ 38`).
+- **Yük:** Hesap, destek temasının zaten aldığı fotoğraftan yapılıyor; yeni REST çağrısı ya da Telegram mesajı yok. Bellekte coin başına 1 sayı tutuluyor (son long adayı zamanı). H50'deki temas sayısına göre haftada yaklaşık 10 bin satır bekleniyor; satır başına ~0.5 KB (JSON ~0.4 KB + kolonlar), yani haftada ~5 MB.
 
 **Fiyat yapısı kolonları** (`src/structure.js`; yalnız kapanmış mumlar, dipler.csv ve destekler.csv'nin sonunda; tepeler.csv'de yok):
 - `ms_<tf>` (5m, 15m, 1h): pivot = solundaki 3 mumdan kesin, sağındaki 3 mumdan eşit ya da yüksek tepe (dip aynası); pivot 3 mum sonra kesinleşir. Son iki pivot tepe ve dip: `HH-HL` (yükselen), `LH-LL` (düşen), `karışık`. `bos_<tf>`: son yapı kırılımı (`up` = kapanış o an bilinen son pivot tepenin üstünde, `down` = son pivot dibin altında; her pivot bir kez), `bosMin_<tf>` (kırılım mumunun kapanışından bu yana dk), `choch_<tf>` (1: son kırılım bir öncekinin tersi).
@@ -552,6 +554,7 @@ src/
 ├── levelTouch.js     # Seviye tepkisi: dirence alttan temas → 60 dk çekilme / EMA21 / kırılım (canlı + backtest ortak)
 ├── dipLog.js         # Dip defteri: düşüşte dip adayı → döndü/devam/yatay, tam fotoğraf (dipler.csv; yalnız kayıt)
 ├── supportTouch.js   # Destek teması: desteğe üstten temas → 60 dk tepki / kırılım (destekler.csv; yalnız kayıt)
+├── longSetup.js      # Long kurulum kaydı: günlük VWAP −2σ/−3σ teması + L puanı → cards kind 'long' (uzunlar.csv; yalnız kayıt)
 ├── structure.js      # Fiyat yapısı: pivot/BOS/CHoCH, ikili dip-tepe, FVG, EMA21/50, Tenkan/Kijun (kapanmış mum)
 ├── infoBacktest.js   # Bilgi botu backtest'i
 ├── levels.js         # 4h/1d MA200 · EMA200 · 30 günlük tepe · 7/30g en yüksek · 1h/4h tepe · Fib düzeltme/uzantı

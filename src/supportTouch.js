@@ -126,6 +126,7 @@ function createSupportTouches({ window = WINDOW, touchPct = TOUCH_PCT, dipNear =
   const open = new Map();       // sym → açık olaylar
   const cool = new Map();       // sym → Map(seviye anahtarı → bu zamana kadar yeni temas yok)
   const cardT = new Map();
+  const opened = new Map();     // sym → bu mumda açılan temaslar (takeOpened ile bir kez okunur; long kurulum kaydı)
   let openN = 0;
 
   function finish(e, c) {
@@ -154,6 +155,7 @@ function createSupportTouches({ window = WINDOW, touchPct = TOUCH_PCT, dipNear =
       if (i < 1) return [];
       const h = d.h[i], l = d.l[i], c = d.c[i], tClose = d.t[i] + MIN;
       const done = [];
+      opened.delete(sym);
 
       const arr = open.get(sym);
       if (arr && arr.length) {
@@ -209,13 +211,22 @@ function createSupportTouches({ window = WINDOW, touchPct = TOUCH_PCT, dipNear =
           id: `${sym}-${tClose}-S-${L.name}-${num(L.value, 8)}`, symbol: sym, t: tClose, name: L.name, kind: L.kind, value: L.value, lvTouches,
           rsi, emaGap: ema ? +((c - ema) / ema * 100).toFixed(3) : null,
           wick0: +((c - l) / l * 100).toFixed(3), below, aboveMin: below && c > L.value ? 0 : null, brokeMin: null,
-          trough: l, rally: 0, rallyMin: 0, hi: h, lo: l, feat,
+          trough: l, rally: 0, rallyMin: 0, hi: h, lo: l, feat, close: c,
         };
         if (!open.has(sym)) open.set(sym, []);
         open.get(sym).push(e);
         openN++;
+        if (!opened.has(sym)) opened.set(sym, []);
+        opened.get(sym).push(e);
       }
       return done;
+    },
+
+    /** Son observe çağrısında bu coinde AÇILAN temaslar (okununca silinir; aynı mumda okunmazsa sonraki observe siler) */
+    takeOpened(sym) {
+      const a = opened.get(sym) || [];
+      opened.delete(sym);
+      return a;
     },
 
     noteCard(sym, t) {
@@ -235,6 +246,7 @@ function createSupportTouches({ window = WINDOW, touchPct = TOUCH_PCT, dipNear =
         if (!cm.size) cool.delete(sym);
       }
       for (const [sym, a] of cardT) if (!a.length || a[a.length - 1] < now - 2 * window * MIN) cardT.delete(sym);
+      opened.clear();   // okunmamış kalan (evrenden çıkan coin) — takeOpened aynı mumda çağrılır
     },
     openCount: () => openN,
   };

@@ -16,6 +16,7 @@ const { createTouchTracker } = require('./levelTouch');
 const { createDropLedger, DEFAULTS: DROP_DEFAULTS } = require('./eventLog');
 const { createDipLedger } = require('./dipLog');
 const { createSupportTouches } = require('./supportTouch');
+const { createLongSetups } = require('./longSetup');
 const { createEnricher, createLiqStream } = require('./marketData');
 const { emaTrend } = require('./peakFeatures');
 const ta = require('./ta');
@@ -60,6 +61,8 @@ const drops    = createDropLedger({ ...cfg.events, enrich: (sym, o) => enricher.
 const dips     = createDipLedger({ ...cfg.dips, enrich: (sym, o) => enricher.enrich(sym, o), orderBook: sym => enricher.orderBook(sym) });
 // Destek teması (levelTouch aynası; REST yok) — ±5 dk dip adayı bilgisi dip defterinin belleğinden
 const stouches = createSupportTouches({ dipNear: (sym, t, w) => dips.hasDipNear(sym, t, w) });
+// Long kurulum kaydı (15.12.2026, yalnız kayıt): günlük VWAP −2σ/−3σ destek teması → cards kind 'long' (uzunlar.csv)
+const longs = createLongSetups({ dipNear: (sym, t, w) => dips.hasDipNear(sym, t, w) });
 let store = null;
 let flow = null;              // spot/futures akış takibi (src/spotFlow.js) — main'de kurulur
 let arb = null;               // borsalar arası fiyat farkı tablosu (src/arb.js, yalnız panel) — main'de kurulur
@@ -340,7 +343,7 @@ async function emitCard(card) {
   store?.add({ id: card.id, kind: 'card', symbol: card.symbol, t: card.t, seq: card.seq, price: card.price, data: { ...compact(card), bursts: undefined, fwd: undefined },
     setup: card.trig?.setup ? 1 : 0, setupS: card.setup?.S ?? null, setupPump: card.setup?.pumpPct ?? null, v3S: card.v3?.v3S ?? null });
   const lv = card.snap.level;
-  console.log(`[KART] ${card.symbol} #${card.seq}${card.trig?.setup ? ' ⭐ kurulum' : ''} derece ${card.grade} · RSI ${card.snap.hits}/3 · ${lv ? `${lv.name} ${lv.dist.toFixed(2)}\%${lv.zone}` : 'seviye yok'} · ${card.silent ? 'sessiz' : 'SESLİ'} · ${card.news.join(' | ')}`);
+  console.log(`[KART] ${card.symbol} #${card.seq} derece ${card.grade} · RSI ${card.snap.hits}/3 · ${lv ? `${lv.name} ${lv.dist.toFixed(2)}\%${lv.zone}` : 'seviye yok'} · ${card.silent ? 'sessiz' : 'SESLİ'} · ${card.news.join(' | ')}`);
 }
 
 // ── Mum işleme ────────────────────────────────────────────────────────────
@@ -402,16 +405,11 @@ function processCandle0(sr, c, live) {
   } catch (err) {
     console.error(`[DİP] ${sr.symbol}:`, err?.message || err);
   }
-  // ⭐ v3 B kurulum kartı: aday bu mumda oluştuysa (aynı mumda kart varsa ona eklenir, yoksa yeni kart)
+  // Long kurulum: bu mumda açılan destek temasları (dip defteri bu mumu gördükten sonra; Telegram'a gitmez)
   try {
-    const setup = drops.takeSetup(sr.symbol);
-    if (setup) {
-      const had = card;
-      card = eng.setupCard(sr, settings.get(), tracker, ctx, setup, card);
-      if (card && !had) { touches.noteCard(sr.symbol, card.t); drops.noteCard(sr.symbol, card.t, card.grade); dips.noteCard(sr.symbol, card.t, card.grade); stouches.noteCard(sr.symbol, card.t); }
-    }
+    for (const row of longs.fromTouches(sr.symbol, stouches.takeOpened(sr.symbol))) store?.add(row);
   } catch (err) {
-    console.error(`[KURULUM] ${sr.symbol}:`, err?.message || err);
+    console.error(`[LONG] ${sr.symbol}:`, err?.message || err);
   }
   if (card) {
     const sym = sr.symbol, c0 = card;
@@ -782,6 +780,7 @@ function heartbeat() {
   drops.sweep();
   dips.sweep();
   stouches.sweep();
+  longs.sweep();
   lastDiag = { ...diag, to: Date.now() };
   const dTxt = diagText(diag), stale = staleList();
   const load = takeLoad();

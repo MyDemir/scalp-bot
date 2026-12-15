@@ -237,10 +237,6 @@ async function runSymbol(symbol, { start, end, s, btcClose, btcMarket, keepCards
     let card = eng.step(sr, closed, s, tracker, ctx);
     if (card) { touchTr.noteCard(symbol, card.t); dropTr.noteCard(symbol, card.t, card.grade); }
     if (sr.ready()) drops.push(...dropTr.observe(sr, s, ctx));
-    { // ⭐ v3 B kurulum kartı — canlı processCandle0 ile aynı sıra ve aynı fonksiyon (eng.setupCard)
-      const setup = dropTr.takeSetup(symbol);
-      if (setup) { const had = card; card = eng.setupCard(sr, s, tracker, ctx, setup, card); if (card && !had) { touchTr.noteCard(symbol, card.t); dropTr.noteCard(symbol, card.t, card.grade); } }
-    }
     if (!card) continue;
     { const r = oiAt(card.t), oi = r ? oiChange1h(r) : null; if (oi != null) card.oi = { changePct: oi }; }   // canlı emitCard ile aynı
     card.fwd = forward(m1, i, card.price);

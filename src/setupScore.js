@@ -1,6 +1,6 @@
 'use strict';
 /**
- * v3 kurulum puanı. Derece kuralı bunu kullanmaz; 25.11.2026'dan beri v3 B (eventLog v3Next) ⭐ kurulum kartını tetikler (infoEngine.setupCard).
+ * v3 kurulum puanı (yalnız kayıt: tepeler.csv v3S/v3B, kart anı v3S). Derece kuralı bunu kullanmaz; ⭐ kurulum kartı 15.12.2026'da kaldırıldı.
  * Saf ve deterministik: aynı (feat, s) → aynı sonuç; durum ve saat yok.
  * Eşikler ayar değildir (config.js'e yazılmaz); s.setupRsi1m / s.setupVol3 verilirse onlar, yoksa SETUP_DEFAULTS.
  * Kayıt sürümü: cfgSetupVer.
