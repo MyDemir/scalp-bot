@@ -91,7 +91,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
 
   let moveBypass = null;   // şart tutmasa da step() `move && snap.rsiOk` iken ⚡ kartı çıkarır
   if (!snap.ok) {
-    const failTxt = `şart: ${(snap.fails || []).map(f => (f === 'rsi' ? `RSI (${snap.hits}/3 < ${minTFs})` : f)).join(', ')}`;
+    const failTxt = `şart: ${(snap.fails || []).map(f => (f === 'rsi' ? `RSI (${snap.hits}/3 &lt; ${minTFs})` : f)).join(', ')}`;
     const moveOk0 = Boolean(s.moveAlertPct > 0 && snap.rsiOk && move1 != null && Math.abs(move1) >= s.moveAlertPct);
     if (moveOk0) moveBypass = failTxt; else blockers.push(failTxt);
     const seriesBurstOk = Boolean(s.seriesBursts && active && (rsi15cLive ?? 0) >= (s.seriesMinRsi15m ?? 85));
@@ -142,7 +142,7 @@ function coinDiag({ sym, sr, snap, s, tracker, now = Date.now(), muted = false, 
   const atrOn = (s.gradeAtr5Pct ?? 1.2) > 0, r3On = (s.gradeRsi3m ?? 90) > 0;
   const rows = [
     [c.sep, `EMA21 ayrışma 3m ${ev('3m')}% · 5m ${ev('5m')}% ≥ ${s.sepPct2 ?? 3}%`],
-    [c.h1, `1s RSI ${f1(h1)} (${s.gradeRsi1h ?? 80} ≤ x < ${s.gradeRsi1hMax ?? 88})`],
+    [c.h1, `1s RSI ${f1(h1)} (${s.gradeRsi1h ?? 80} ≤ x &lt; ${s.gradeRsi1hMax ?? 88})`],
     [c.r15, `15m RSI ${rv('15m')} ≥ ${s.gradeRsi15m ?? 85}`],
     [c.atr, atrOn ? `5m ATR ${f2(snap.atr5Pct)}% ≥ ${s.gradeAtr5Pct ?? 1.2}%` : '5m ATR şartı kapalı'],
     [c.macd, (s.gradeMacd5m ?? true) !== false ? `5m MACD zayıflıyor: ${snap.macd?.['5m']?.weakening ? 'evet' : 'hayır'}` : '5m MACD şartı kapalı'],
