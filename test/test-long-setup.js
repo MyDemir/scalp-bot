@@ -28,13 +28,13 @@ const seg = (from, to, n) => Array.from({ length: n }, (_, k) => from + (to - fr
   const calls = [];
   const L = createLongSetups({ dipNear: (sym, t, w) => { calls.push([sym, t, w]); return sym === 'DIPUSDT'; } });
   const tch = (name, t, extra = {}) => ({ name, t, value: 95, close: 95.2, lvTouches: 3, below: false, wick0: 0.1, rsi: { '3m': 20, '5m': 22, '15m': 24 }, emaGap: -1.2,
-    feat: { bbB_5m: -0.4, rsi_15m: 24, bbB_15m: -0.1, rsi_1h: 30, vwD_sig: -3.1, funding: 0.01, btc1h: -0.2, btc15: -0.1, breadth20: 5, dumping: 12, q24h: 1e7 }, ...extra });
+    feat: { bbB_5m: -0.4, rsi_15m: 24, buy_1h: 36.5, bbB_15m: -0.1, rsi_1h: 30, vwD_sig: -3.1, funding: 0.01, btc1h: -0.2, btc15: -0.1, breadth20: 5, dumping: 12, q24h: 1e7 }, ...extra });
   assert.deepStrictEqual(L.fromTouches('X', [tch('Günlük VWAP −1σ', 1000 * MIN), tch('Fib 0.618', 1000 * MIN), tch('Günlük VWAP', 1000 * MIN)]), [], 'diğer seviyeler long değil');
   const a = L.fromTouches('XUSDT', [tch('Günlük VWAP −2σ', 2000 * MIN), tch('Günlük VWAP −3σ', 2000 * MIN, { value: 94 })]);
   assert.strictEqual(a.length, 1, 'mum başına 1 satır');
   const r = a[0];
   assert.strictEqual(r.kind, 'long'); assert.strictEqual(r.id, `XUSDT-${2000 * MIN}-L`); assert.strictEqual(r.price, 95.2, 'giriş = temas mumunun kapanışı');
-  assert.strictEqual(r.data.sigma, 3); assert.strictEqual(r.data.name, 'Günlük VWAP −3σ'); assert.strictEqual(r.data.level, 94); assert.strictEqual(r.data.bands, '2|3');
+  assert.strictEqual(r.data.buy_1h, 36.5, 'buy_1h fotoğraftan'); assert.strictEqual(r.data.sigma, 3); assert.strictEqual(r.data.name, 'Günlük VWAP −3σ'); assert.strictEqual(r.data.level, 94); assert.strictEqual(r.data.bands, '2|3');
   assert.strictEqual(r.data.LS, 5); assert.strictEqual(r.data.dip5, 0); assert.strictEqual(r.data.lvDist, +((95.2 - 94) / 94 * 100).toFixed(3));
   assert.deepStrictEqual(calls[0], ['XUSDT', 2000 * MIN - 2.5 * MIN, 2.5], 'dip penceresi [t−5, t] (ileriye bakılmaz)');
   const b = L.fromTouches('XUSDT', [tch('Günlük VWAP −2σ', 2059 * MIN)]);
@@ -110,8 +110,9 @@ assert.deepStrictEqual(st.cardsBy({ kind: 'long' }).map(r => r.kind), ['long'], 
 st.add({ ...lrow, id: 'L2', t: now - 5 * MIN });
 assert(st.openTracks().every(x => x.id !== 'L2'), 'panel takip listesi long göstermez');
 const fwdCols = ['low5', 'high5', 'close5', 'low15', 'high15', 'close15', 'low30', 'high30', 'close30', 'low60', 'high60', 'close60'];
-assert.deepStrictEqual(LONG_COLS.slice(-14), [...fwdCols, 'partial', 'longVer']);
+assert.deepStrictEqual(LONG_COLS.slice(-15), [...fwdCols, 'partial', 'longVer', 'buy_1h']);
 const lr = longRow(L0); assert.strictEqual(lr.high15, 2); assert.strictEqual(lr.time, new Date(T).toISOString()); assert.strictEqual(lr.partial, 0);
+assert(Number.isFinite(lr.buy_1h) && lr.buy_1h === A.rows[0].data.buy_1h, 'buy_1h uzunlar.csv sonunda: ' + lr.buy_1h);
 
 // /disaaktar: uzunlar.csv (kartlar.csv'de long yok)
 const ex = await buildExports(st, 30, now);

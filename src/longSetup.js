@@ -77,6 +77,7 @@ function createLongSetups({ dipNear = null } = {}) {
         vwD_sig: f.vwD_sig ?? null, funding: f.funding ?? null, btc1h: f.btc1h ?? null, btc15: f.btc15 ?? null,
         breadth20: f.breadth20 ?? null, dumping: f.dumping ?? null, q24h: f.q24h ?? null,
         longVer: LONG_VER,
+        buy_1h: f.buy_1h ?? null,   // 15.12.2026: son kapanmış 1s mumun taker alış payı % (H51 izleme; L puanına girmez)
       };
       return [{ id: `${sym}-${t}-L`, kind: 'long', symbol: sym, t, seq: null, price, data }];
     },
@@ -88,12 +89,12 @@ function createLongSetups({ dipNear = null } = {}) {
   };
 }
 
-/** uzunlar.csv kolonları (sabit sıra; yeni kolon yalnız sona eklenir) */
+/** uzunlar.csv kolonları (sabit sıra; yeni kolon yalnız sona eklenir; buy_1h 15.12.2026) */
 const LONG_WINDOWS = [5, 15, 30, 60];
 const LONG_COLS = ['id', 'symbol', 'time', 'price', 'name', 'level', 'sigma', 'bands', 'LS', ...LONG_FLAGS, 'dip5', 'lvDist', 'lvTouches',
   'below', 'wick0', 'rsi3', 'rsi5', 'rsi15', 'emaGap', 'bbB_5m', 'bbB_15m', 'rsi_1h', 'vwD_sig', 'funding', 'btc1h', 'btc15',
   'breadth20', 'dumping', 'q24h',
-  ...LONG_WINDOWS.flatMap(w => [`low${w}`, `high${w}`, `close${w}`]), 'partial', 'longVer'];
+  ...LONG_WINDOWS.flatMap(w => [`low${w}`, `high${w}`, `close${w}`]), 'partial', 'longVer', 'buy_1h'];
 
 /** cardStore.rowToStat (kind 'long') → uzunlar.csv satırı; sonrası girişe göre % (kazanç/kayıp değil) */
 function longRow(r) {
