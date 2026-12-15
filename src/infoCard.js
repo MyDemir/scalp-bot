@@ -102,18 +102,16 @@ function formatCard(card, s, opt = {}) {
   if (opt.header) L.push(opt.header);
   L.push(card.seq === '–'
     ? `📋 <b>#${esc(sym)} — Anlık durum</b>`
-    : T.setup && !T.sfp && !T.burst && !T.move && !(T.tfs && T.tfs.length) && snap.rsiOk !== true
-      ? `⭐ <b>#${esc(sym)} — Kurulum</b>`   // tek başına ⭐ kurulum kartı, RSI şartı yok → "— RSI" başlığı yanıltır
-      : `${circles(snap.grade ?? 0, 'red')} <b>#${esc(sym)} — RSI</b>`);
+    : `${circles(snap.grade ?? 0, 'red')} <b>#${esc(sym)} — RSI</b>`);
 
   const why = card.seq === '–'
     ? `şart ${snap.ok ? 'sağlanıyor ✅' : `sağlanmıyor (${(snap.fails || []).join(', ') || '—'})`}`
     : T.sfp ? (T.sfp.type === 'wick' ? '⚠️ Sahte kırılım (fitil)' : '⚠️ Sahte kırılım')
       : snap.rsiOk ? `RSI ${s.rsiMin}+`
-        : card.inSeries ? 'Seri sürüyor (şart dışı)' : T.setup ? null : `RSI ${s.rsiMin}+`;
+        : card.inSeries ? 'Seri sürüyor (şart dışı)' : `RSI ${s.rsiMin}+`;
   // Daireler hep 🔴 (short olgunluğu); "RSI 85+" tetiği, kaçak pompa, 3m/5m RSI ≥ strongRsi ve 15 dk yön yazılmaz (Detay'da)
   const plain = card.seq !== '–' && !T.sfp && snap.rsiOk;
-  L.push(`🔔: ${[plain ? null : why, card.seq === '–' ? null : `Kart ${card.seq}`, T.setup && card.seq !== '–' ? '⭐ Kurulum' : null, T.afterSetup && card.seq !== '–' ? '⭐ Kurulum sonrası' : null, dip ? '⭐ Dirençte' : null].filter(Boolean).join(' · ')}`);
+  L.push(`🔔: ${[plain ? null : why, card.seq === '–' ? null : `Kart ${card.seq}`, dip ? '⭐ Dirençte' : null].filter(Boolean).join(' · ')}`);
   // Üstte (🔔 altında) yalnız sahte kırılım / fiyat keşfi; hacimli mum ve ⚡ 1 dk hareket kartın altında (saatten önce)
   const special = card.news.filter(n => /^(⚠️ Sahte kırılım|🚀 Fiyat keşfi)/.test(n));
   for (const n of special.slice(0, 2)) L.push(esc(n.replace(/^⚠️ Sahte kırılım(?: \(fitil\))?: /, '')));

@@ -9,6 +9,7 @@
  *   temaslar.csv : seviye tepkisi (src/levelTouch.js) — dirence temas + 60 dk sonrası, dibin indiği EMA21
  *   dipler.csv   : dip defteri (src/dipLog.js) — düşüşteki dip adayları (döndü / devam / yatay), kayıt varsa
  *   destekler.csv: destek teması (src/supportTouch.js) — desteğe üstten temas + 60 dk sonrası, kayıt varsa
+ *   uzunlar.csv  : long kurulum kaydı (src/longSetup.js, cards kind 'long') — günlük VWAP −2σ/−3σ teması, L puanı + girişe göre 5/15/30/60 dk, kayıt varsa
  *   akis.csv     : spot/futures akış pencereleri (src/spotFlow.js) — 4h/1d/1w/1M toplam, alış, satış, net $, alış %, fiyat
  * Biçim: UTF-8 (BOM'lu), virgülle ayrılmış, ondalık nokta. Zamanlar ISO (UTC).
  *
@@ -24,6 +25,7 @@ const { createZipSet, ZIP_MAX_BYTES } = require('./zipWriter');
 const { FLOW_EXPORT_COLS } = require('./spotFlow');
 const { flatDip, dipCols } = require('./dipLog');
 const { stouchRow, STOUCH_COLS } = require('./supportTouch');
+const { longRow, LONG_COLS } = require('./longSetup');
 
 /** İç içe nesneyi tek seviyeye indirir: { rsi: { '3m': 90 } } → { rsi_3m: 90 }; diziler "a|b" */
 function flatten(o, prefix = '', out = {}) {
@@ -100,6 +102,22 @@ async function writeCardsCsv(store, entryOf, { since = 0, until = Number.MAX_SAF
 }
 
 /**
+ * uzunlar.csv: cards tablosundaki kind 'long' satırları (parça parça; satır yoksa girdi açılmaz). onRow(stat) özet için.
+ * @returns {Promise<number>} yazılan satır sayısı
+ */
+async function writeLongsCsv(store, entryOf, { since = 0, until = Number.MAX_SAFE_INTEGER } = {}, onRow = null) {
+  let e = null, n = 0;
+  await eachCard(store, { since, until }, async r => {
+    if (r.kind !== 'long') return;
+    if (!e) e = entryOf(csvHeader(LONG_COLS));
+    n++; if (onRow) onRow(r);
+    await e.write(csvLine(longRow(r), LONG_COLS));
+  });
+  if (e) await e.end();
+  return n;
+}
+
+/**
  * Tek zip: tepeler.csv · kartlar.csv · temaslar.csv · akis.csv (flow verilirse; her zip < 30 MB, aşarsa veri-…-2.zip …). Tepe adayları parça parça okunur.
  * @param {object} store  cardStore
  * @returns {Promise<{files:{name, type, path, buf}[], counts:{tepeler, kartlar, temaslar}, cleanup()}>}  (zip geçici diskte; cleanup() çağrılmalı)
@@ -139,6 +157,8 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
     });
     if (se) await se.end();
   }
+  // Long kurulum kaydı (kayıt yoksa dosya açılmaz; eski çıktı biçimi aynı kalır)
+  await writeLongsCsv(store, h => zip.entry('uzunlar.csv', h), { since }).then(n => { if (n) counts.uzunlar = n; });
   // Kartlar: iki geçişli akıtma (kolon kümesi, sonra satırlar) — satırlar bellekte tutulmaz
   counts.kartlar = await writeCardsCsv(store, h => zip.entry('kartlar.csv', h), { since });
   // Temaslar parça parça (haftalarca veride on binlerce satır — düz kopyaları bellekte tutulmaz)
@@ -162,7 +182,7 @@ async function buildExports(store, days = 30, now = Date.now(), { maxZipBytes = 
   } catch (err) { zip.cleanup(); throw err; }
 }
 
-module.exports = { buildExports, writeCardsCsv, eachCard, createColsAcc, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
+module.exports = { buildExports, writeCardsCsv, writeLongsCsv, eachCard, createColsAcc, flatten, cardRow, GRADE_COLS, BYPASS_COLS, SETUP_COLS, V3_COLS, colsOf, cardColsOf };
 
 if (require.main === module) {
   const a = process.argv.slice(2);

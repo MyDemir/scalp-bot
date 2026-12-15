@@ -281,7 +281,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
   assert(tg.sent.some(m => m.text.includes('❌') && m.text.includes('50–100')));
   ok('/ayar — yönetici değiştirdi, üye reddedildi, sınır dışı değer (150) reddedildi');
 
-  // Menü sadeleşmesi: 5 bölümde 35 ayar (🌐 hisse hacim eşiği dahil; derece v5: 🏅 Derece 18 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
+  // Menü sadeleşmesi: 5 bölümde 34 ayar (15.12.2026: ⭐ v3 kurulum anahtarı kaldırıldı; 🌐 hisse hacim eşiği dahil; derece v5: 🏅 Derece 18 ayar = tüm v2 derece ayarları + yeni 4 ayar + kaçak pompa); gizli ayarlar /ayar liste ile görünür, /ayar ile değişir
   {
     const sects = ['rsi', 'lvl', 'grd', 'cht', 'uni'];
     let nBtn = 0;
@@ -293,7 +293,7 @@ const results = []; const ok = s => results.push('✅ ' + s);
       nBtn += bt.length;
       if (id === 'grd') assert.deepStrictEqual(bt.map(b => b.callback_data.slice(2)), ['gradeZoneEma', 'gradeZoneEmaHi', 'gradeZoneRsi1h', 'gradeZoneRsi1hHi', 'sepPct2', 'gradeRsi1h', 'gradeRsi1hMax', 'gradeRsi15m', 'gradeAtr5Pct', 'gradeRsi3m', 'gradeMacd5m', 'gradeStoch5m', 'gradeRsiShort', 'gradeEmaMin', 'gradeEmaMax', 'gradeVwapSigma', 'gradeRsi4hMax'], 'derece menüsü (v5 bölge + tetik anahtarları başta; gradeRunawayMax v4 ile çıktı)');
     }
-    assert.strictEqual(nBtn, 35, 'menüde 35 ayar butonu: ' + nBtn);
+    assert.strictEqual(nBtn, 34, 'menüde 34 ayar butonu: ' + nBtn);
     await new Promise(r => setTimeout(r, 300)); tg.answers.splice(3);   // gezinme tıklarının yanıtları sonraki bölümün sayacını bozmasın
     const bl = tg.sent.length;
     tg.command(CHAT, ADMIN, '/ayar liste');
@@ -448,7 +448,11 @@ const results = []; const ok = s => results.push('✅ ' + s);
     // biten dip kaydı YOK (dip adayının 240 dk sonrası mock süresinde dolmaz) — ikisi de veritabanıyla birlikte doğrulanır
     const nDip = db.prepare('SELECT COUNT(*) AS n FROM dips').get().n, nST = db.prepare('SELECT COUNT(*) AS n FROM stouches').get().n;
     assert.strictEqual(nDip, 0, 'mock: biten dip kaydı yok'); assert(nST > 0, 'mock: destek teması kaydı var');
-    assert.deepStrictEqual(Object.keys(Z), ['tepeler.csv', 'yollar.csv', 'destekler.csv', 'kartlar.csv', 'temaslar.csv']);
+    // uzunlar.csv (15.12.2026): canlı döngü VWAP −2σ/−3σ temasında long kurulum kaydı yazar (cards kind 'long'; Telegram'a gitmez)
+    const nLong = db.prepare("SELECT COUNT(*) AS n FROM cards WHERE kind = 'long'").get().n;
+    assert(nLong > 0, 'mock: long kurulum kaydı var');
+    assert.deepStrictEqual(Object.keys(Z), ['tepeler.csv', 'yollar.csv', 'destekler.csv', 'uzunlar.csv', 'kartlar.csv', 'temaslar.csv']);
+    assert.strictEqual(Z['uzunlar.csv'].split('\n').filter(Boolean).length, nLong + 1, 'uzunlar.csv satır sayısı = long kaydı');
     assert(Number(tg.docs[d0].chat_id) === ADMIN && Object.values(Z).every(t => /^\uFEFF?(id|symbol),/.test(t)), 'özelden zip: ' + Object.values(Z).map(t => t.slice(0, 20)).join(' | '));
     const kc = Z['kartlar.csv'].split('\n').filter(Boolean);
     assert(kc.length === cards.length + 1 && kc[0].includes('rsi_3m') && kc[0].includes('fwd_60_low'), 'kartlar.csv: ' + kc[0].slice(0, 200));

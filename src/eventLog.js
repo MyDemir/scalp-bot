@@ -38,7 +38,7 @@ const ta = require('./ta');
 const { tfIndicators, vwapSet, vwapFeatures, refLevels, nearest, TF_COLS, VWAP_COLS } = require('./marketSnap');
 const { maLadder, stopOf } = require('./levelTouch');
 const { extraFeatures, quoteVol24h, EXTRA_COLS, EXTRA_AUDIT_COLS } = require('./peakFeatures');
-const { setupScore, SETUP_DEFAULTS, SETUP_VER, FLAGS: SETUP_FLAGS } = require('./setupScore');
+const { setupScore, SETUP_DEFAULTS, SETUP_VER } = require('./setupScore');
 const { basisPct, ENRICH_COLS, LIQ_COLS } = require('./marketData');
 const PKG_VERSION = String(require('../package.json').version ?? '');
 // Kayıt / derece davranışı değişince elle artır (tepeler.csv dataVer; cfgVer package.json sürümü kalır). 24.11.2026-2: derece = 1 + sep+h1+r15+atr+macd+stoch+rsi3hi; sepPct2 3. 25.11.2026-3: ⭐ v3 kurulum kartları da kart sayılır (card/cardGrade/cardWhen/cards24h). 30.11.2026-1: v3_stoch5 Stoch hesaplandıysa kesişim yoksa 0 (önceden boş). 01.12.2026-1: derece v3 (gradeVer 3) yeni kolonları. 02.12.2026: derece v3 = v2 formülü aynen + yeni 3 şart (rsiShort 3/5/15dk RSI ≥ 90 · emaBand 3/5/15dk EMA21 %6–10 · vwap günlük VWAP ≥ 1.5σ), kaçak pompa en fazla 2; gradeV2 = yeni 3 şart olmadan (canlıya 2026.12.02-1 ile birlikte çıkar). 2026.12.02-2: derece v4 (gradeVer 4) = sağlanan 10 şartın sayısı n: n ≤ 2 → 1, 3 → 2, 4 → 3, ≥ 5 → 4; kaçak pompa ve direnç yok tavanı v4 derecesine uygulanmaz (gradeV2 kendi tavanlarıyla). 2026.12.09-1: derece v5 (gradeVer 5) = bölge + tetik (5dk EMA21 uzaklığı ≥ 5 / ≥ 8, 1s RSI ≥ 80 / ≥ 85, 1dk/3dk MACD zayıflıyor); g_* hâlâ v4'ün 10 şartı, yalnız kayıt.
@@ -170,7 +170,7 @@ function troughFeatures(series, s, low, anchorT) {
 
 /**
  * v3B pompa zinciri tek adım (saf; girdiyi değiştirmez). Pompa = sembolde adaylar arası < 60 dk; pompada ilk
- * S ≥ SETUP_DEFAULTS.min ve pumpPct ≥ SETUP_DEFAULTS.pumpMin aday b = 1. Kayıttaki v3B ve kurulum kartı kararı bunu kullanır.
+ * S ≥ SETUP_DEFAULTS.min ve pumpPct ≥ SETUP_DEFAULTS.pumpMin aday b = 1. Kayıttaki v3B bunu kullanır (⭐ kurulum kartı 15.12.2026'da kaldırıldı).
  * @param {?{start:number,last:number,b:number}} p  önceki zincir (yoksa null)
  * @returns {{p:{start,last,b}, b:0|1}}
  */
@@ -194,10 +194,8 @@ function createDropLedger(opts = {}) {
   let openN = 0;
   // v3B pompa tekilliği: coin başına üç sayı (pompa başı, son aday zamanı, son v3B zamanı); finish sırasıyla (t sırası) güncellenir
   const v3p = new Map();      // sym → { start, last, b }
-  // Kurulum kartı kararı için aynı zincirin commit anındaki aynası (coin başına üç sayı; v3p ile aynı v3Next)
-  const v3m = new Map();      // sym → { start, last, b }
   const PATH_MIN = 60;         // tepeden sonraki 1m yolu: dakika sayısı (02.12.2026: 15 → 60; onPath verilmezse toplanmaz)
-  const st = sym => { let x = state.get(sym); if (!x) { x = { cand: null, lastCommit: 0, skipped: 0, open: [], hist: [], obAt: 0, ob: null, v3card: null, setup: null }; state.set(sym, x); } return x; };
+  const st = sym => { let x = state.get(sym); if (!x) { x = { cand: null, lastCommit: 0, skipped: 0, open: [], hist: [], obAt: 0, ob: null }; state.set(sym, x); } return x; };
 
   function history(sym, x, t) {
     const h = x.hist.filter(e => e.t >= t - 1440 * MIN);
@@ -213,20 +211,6 @@ function createDropLedger(opts = {}) {
     const r = v3Next(v3p.get(e.symbol), e, sc);
     v3p.set(e.symbol, r.p);
     return { ...sc, v3B: sc.v3S == null ? null : r.b, cfgSetupVer: SETUP_VER };
-  }
-
-  /**
-   * v3 B kart tetiği (canlı / backtest ortak): aday OLUŞTUĞU anda (tc kapanışı, eldeki veriyle) kayıttaki v3B ile aynı kural.
-   * Zincir aynası v3m, kayıttaki v3p gibi yalnız KAYDEDİLEN örneklerle (commit sırası = t sırası = finish sırası) ilerler;
-   * bu aday henüz kaydedilmediği için "kaydedilirse v3B ne olur" sorusu v3Next ile mutasyonsuz sorulur.
-   * x.v3card: bu sembolde son kurulum kararının t'si — aday sonradan seyreltmeyle atlansa da aynı pompada ikinci karar yok.
-   */
-  function v3Live(x, e) {
-    const sc = setupScore(e.feat);
-    const r = v3Next(v3m.get(e.symbol), e, sc);
-    if (r.b !== 1 || (x.v3card != null && x.v3card >= r.p.start)) return null;
-    x.v3card = e.t;
-    return { id: e.id, t: e.t, S: sc.v3S, flags: SETUP_FLAGS.filter(k => sc[k] === 1), pumpPct: e.feat.pumpPct };
   }
 
   function finish(e) {
@@ -336,7 +320,6 @@ function createDropLedger(opts = {}) {
   }
 
   function commit(series, x, e) {
-    v3m.set(e.symbol, v3Next(v3m.get(e.symbol), e, setupScore(e.feat)).p);   // kayıttaki v3p'nin aynası (aynı örnek, aynı sıra)
     x.open.push(e); openN++;
     emitPath(e);
     x.lastCommit = e.t;
@@ -370,7 +353,6 @@ function createDropLedger(opts = {}) {
       if (i < 30) return [];
       const c = { t: d.t[i], o: d.o[i], h: d.h[i], l: d.l[i], c: d.c[i] }, tc = c.t + MIN;
       const x = st(sym);
-      x.setup = null;   // karar yalnız bu mumda oluşan aday için geçerli
       const done = [];
       const fin = [];   // bu mumda biten kayıtlı örnekler: finish t'ye göre ARTAN sırada çalışır (v3B ilk adaya yazılsın; 1m boşluğunda birden çok örnek aynı mumda biter)
       // 1) kaydedilmiş örnekler
@@ -408,19 +390,7 @@ function createDropLedger(opts = {}) {
       if (!(pump >= E.pumpPct)) return done;
       x.cand = newSample(series, s, ctx, x, c, tc, pump, loT);
       if (E.onCandidate) { try { E.onCandidate(series, x.cand); } catch { /* bildirim hatası defteri bozmasın */ } }
-      x.setup = v3Live(x, x.cand);   // kurulum kartı kararı (takeSetup ile aynı mumda alınır)
       return done;
-    },
-
-    /**
-     * Bu mumda (son observe çağrısında) oluşan aday v3 B ise kurulum kararı { id, t, S, flags, pumpPct }, değilse null.
-     * Bir kez okunur (okununca silinir).
-     */
-    takeSetup(sym) {
-      const x = state.get(sym);
-      if (!x || !x.setup) return null;
-      const r = x.setup; x.setup = null;
-      return r;
     },
 
     noteCard(sym, t, grade) {
@@ -438,7 +408,7 @@ function createDropLedger(opts = {}) {
         while (x.hist.length && x.hist[0].t < now - 1440 * MIN) x.hist.shift();
         if (!x.open.length && !x.cand && !x.hist.length) state.delete(sym);
       }
-      for (const m of [v3p, v3m]) for (const [sym, p] of m) if (p.last < now - (60 + WMAX + 15) * MIN) m.delete(sym);
+      for (const m of [v3p]) for (const [sym, p] of m) if (p.last < now - (60 + WMAX + 15) * MIN) m.delete(sym);
       for (const [sym, a] of cards) if (!a.length || a[a.length - 1].t < now - 1500 * MIN) cards.delete(sym);
     },
     openCount: () => openN,

@@ -108,7 +108,7 @@ function prepareSt(db) {
     insert: db.prepare('INSERT OR IGNORE INTO cards (id, kind, symbol, t, seq, price, data, setup, setupS, setupPump, v3S) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     upd: Object.fromEntries(WINDOWS.map(w => [w, db.prepare(`UPDATE cards SET low${w} = ?, high${w} = ?, close${w} = ?, done = ?, partial = ? WHERE id = ?`)])),
     close: db.prepare('UPDATE cards SET done = 1, partial = 1 WHERE id = ?'),
-    recent: db.prepare('SELECT * FROM cards WHERE symbol = ? ORDER BY t DESC LIMIT ?'),
+    recent: db.prepare("SELECT * FROM cards WHERE symbol = ? AND kind != 'long' ORDER BY t DESC LIMIT ?"),   // long kurulum kaydı /gecmis'te yok (15.12.2026)
     since: db.prepare('SELECT * FROM cards WHERE t >= ? ORDER BY t'),
     prune: db.prepare('DELETE FROM cards WHERE t < ?'),
     tIns: db.prepare(`INSERT OR IGNORE INTO touches (id, symbol, t, name, kind, value, hits, rsiok, card, emagap, pb, pbmin, emamin, brokemin, brokeafterema, held, up, dn, c60, stop, stopdepth, falling, lvtouches${TOUCH_SNAPS.map(w => `, pb${w}, dn${w}, c${w}`).join('')}, pb0, belowmin)
@@ -388,20 +388,20 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     return n;
   }
 
-  function track(id, symbol, t, price) {
+  function track(id, symbol, t, price, kind = 'card') {
     if (!open.has(symbol)) open.set(symbol, []);
-    open.get(symbol).push({ id, t, price, lo: Infinity, hi: -Infinity, last: null, rec: {} });
+    open.get(symbol).push({ id, kind, t, price, lo: Infinity, hi: -Infinity, last: null, rec: {} });
     openN++;
   }
 
   return {
     enabled: () => Boolean(db),
 
-    /** @param {object} row  { id, kind:'card'|'move', symbol, t, seq, price, data, setup?:0|1, setupS?, setupPump?, v3S? } */
+    /** @param {object} row  { id, kind:'card'|'move'|'long' (long kurulum kaydı, yalnız kayıt), symbol, t, seq, price, data, setup?:0|1, setupS?, setupPump?, v3S? } */
     add(row) {
       const r = safe(() => st.insert.run(row.id, row.kind, row.symbol, row.t, row.seq ?? null, row.price, JSON.stringify(row.data ?? {}),
         row.setup ?? null, row.setupS ?? null, row.setupPump ?? null, row.v3S ?? null), 'kayıt');
-      if (r && r.changes) track(row.id, row.symbol, row.t, row.price);
+      if (r && r.changes) track(row.id, row.symbol, row.t, row.price, row.kind);
     },
 
     /** Kapanmış her 1m mumda çağrılır (takipteki kartların sonrası) */
@@ -639,10 +639,10 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
     // ── Panel ek okumaları (salt okunur; şema ve saklama değişmez) ──
     /**
      * Panel: süzgeçli kart listesi, en yeni başta; kayıt kimliği (`id`, 📋 Detay için) eklenir.
-     * symbol verilirse cards_sym_t, verilmezse cards_t indeksi. kind: 'card' | 'move' | null (hepsi).
+     * symbol verilirse cards_sym_t, verilmezse cards_t indeksi. kind: 'card' | 'move' | null (hepsi; long kurulum kaydı hariç).
      */
     cardsBy({ symbol = null, kind = 'card', limit = 50 } = {}) {
-      const where = [symbol ? 'symbol = ?' : null, kind ? 'kind = ?' : null].filter(Boolean);
+      const where = [symbol ? 'symbol = ?' : null, kind ? 'kind = ?' : "kind != 'long'"].filter(Boolean);
       const sql = `SELECT * FROM cards${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY t DESC LIMIT ?`;
       const args = [symbol, kind].filter(x => x != null).map(String);
       return (safe(() => db.prepare(sql).all(...args, clampLimit(limit)), 'sorgu') || []).map(r => ({ ...rowToStat(r), id: r.id }));
@@ -661,6 +661,7 @@ function createCardStore({ file = defaultFile(), logger = console, recover = tru
       const out = [];
       for (const [symbol, arr] of open) {
         for (const e of arr) {
+          if (e.kind === 'long') continue;   // panel kart takibi: long kurulum kaydı gösterilmez
           const pct = v => (Number.isFinite(v) && e.price > 0 ? +((v - e.price) / e.price * 100).toFixed(2) : null);
           out.push({ id: e.id, symbol, t: e.t, price: e.price, chg: pct(e.last), low: pct(e.lo), high: pct(e.hi), done: TRACK_WINDOWS.filter(w => e.rec[w]) });
         }

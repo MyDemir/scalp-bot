@@ -710,7 +710,6 @@ function dayKey(t) {
 }
 
 
-const AFTER_SETUP_MS = 60 * 60_000;
 
 /**
  * Seri direnç istisnası (03.12.2026 kullanıcı kararı): seride derece ≤ en yüksek olsa da fiyat serideki son kartın seviyesinden
@@ -740,7 +739,7 @@ function createTracker() {
     observe15m(sym, rsi15mClosed, s) {
       if (rsi15mClosed == null || rsi15mClosed >= s.resetRsi) return;
       const m = mem.get(sym);
-      if (m && (m.seq || m.xs)) { m.seq = 0; m.last = null; m.maxGrade = 0; m.xs = 0; m.xt = null; }
+      if (m && m.seq) { m.seq = 0; m.last = null; m.maxGrade = 0; }
     },
 
     news(sym, snap, trig, s) {
@@ -749,7 +748,7 @@ function createTracker() {
       const out = [];
       const above = RSI_TFS.filter(tf => snap.rsi[tf].v >= s.rsiMin);
       if (!L) {
-        if (snap.rsiOk !== false && !trig.setup) out.push(m.xs > 0 ? 'İlk RSI kartı (⭐ kurulum kartından sonra)' : 'İlk kart');
+        if (snap.rsiOk !== false) out.push('İlk kart');
         if (snap.discovery) out.push(discoveryText(snap.discovery));
         if (trig.move) out.push(moveText(trig.move));
         else if (trig.burst) out.push(burstText(trig.burst));
@@ -829,34 +828,10 @@ function createTracker() {
         neg: { '1m': snap.neg?.['1m']?.count ?? 0, '3m': snap.neg?.['3m']?.count ?? 0 },
         negKey: { '1m': snap.neg?.['1m']?.key ?? null, '3m': snap.neg?.['3m']?.key ?? null },
       };
-      m.log.push({ t: snap.t, price: snap.price, seq: m.seq + (m.xs || 0) });
+      m.log.push({ t: snap.t, price: snap.price, seq: m.seq });
       while (m.log.length && m.log[0].t < snap.t - DAY) m.log.shift();
-      return m.seq + (m.xs || 0);
+      return m.seq;
     },
-
-    /**
-     * ⭐ Kurulum kartı (tek başına): yalnız kart numarasını ilerletir. Seri durumu (last, maxGrade, active) DEĞİŞMEZ —
-     * mevcut kart kuralları (derece yükselme, seri içi patlama, "yeni veri yoksa kart yok") kurulum kartından etkilenmez.
-     */
-    commitExtra(sym, snap) {
-      const m = get(sym);
-      m.xs = (m.xs || 0) + 1;
-      m.xt = { t: snap.t, price: snap.price };   // son tek başına kurulum kartı (afterSetup için; sembol başına 2 sayı)
-      const seq = m.seq + m.xs;
-      m.log.push({ t: snap.t, price: snap.price, seq });
-      while (m.log.length && m.log[0].t < snap.t - DAY) m.log.shift();
-      return seq;
-    },
-
-    /** Son 60 dk içinde tek başına ⭐ kurulum kartı çıkmışsa { min, pct } (fiyat kurulumdan % değişim), yoksa null. */
-    afterSetup(sym, t, price) {
-      const x = mem.get(sym)?.xt;
-      if (!x || !(x.price > 0) || t < x.t || t - x.t > AFTER_SETUP_MS) return null;
-      return { min: Math.floor((t - x.t) / 60_000), pct: (price - x.price) / x.price * 100 };
-    },
-
-    /** İşaret karta eklenince çağrılır: sonraki kartlarda tekrarlanmaz (yeni commitExtra yeniden açar). */
-    useAfterSetup(sym) { const m = mem.get(sym); if (m) m.xt = null; },
 
     active: sym => (mem.get(sym)?.seq ?? 0) > 0,
 
@@ -949,13 +924,6 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
     seriesLevel = 1;
     news.push(`⭐ Seride yeni dirence dayandı: ${snap.level.name} · son karttan ${ps(sl.pct)}`);
   }
-  // Kurulum kartından sonraki RSI kartı: işaret (yalnız bilgi; derece/ses/seri kuralı değişmez)
-  const afterSetup = tracker.afterSetup(sym, snap.t, snap.price);
-  if (afterSetup) {
-    trig.afterSetup = afterSetup;
-    tracker.useAfterSetup(sym);   // işaret yalnız kurulumdan sonraki İLK normal kartta (26.11.2026)
-    news.push(`⭐ Kurulum kartından ${afterSetup.min} dk sonra · fiyat kurulumdan ${ps(afterSetup.pct)}`);
-  }
   const seq = tracker.commit(sym, snap, s);
 
   const followed = ctx.isFollowed ? ctx.isFollowed(sym) : false;
@@ -963,7 +931,6 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
   const tags = [
     `#${sym}`, `#DERECE${snap.grade}`,
     snap.level ? (dip ? '#DIRENCTE' : '#YAKLASIYOR') : null,
-    afterSetup ? '#KURULUMSONRASI' : null,
     burst ? '#HACIM' : null,
     move ? '#HAREKET' : null,
     inSeries ? '#SERI' : null,
@@ -991,9 +958,6 @@ function step(series, closedTfs, s, tracker, ctx = {}) {
   };
 }
 
-// RSI şartı kolu (ayar değil, tek nokta): true → kurulum kartı da kartın RSI şartını (snap.rsiOk = 3m/5m/15m'den minTFs tanesinde RSI ≥ rsiMin) ister.
-// 25.11.2026 kullanıcı kararı: RSI şartı YOK (veri: şart 516 → 154 kart, 4 dönemde tutmuyor). Kol yalnız kod içi; ayar değil.
-const SETUP_RSI_REQUIRED = false;
 /**
  * Kart anı v3 puanı (yalnız bilgi; derece / kontrol listesi puanı / kart üretimi değişmez): tepe kaydıyla aynı girdi tanımı
  * (peakFeatures.v3Features) ve aynı setupScore. Alan yoksa o bayrak null, S mevcut bayraklarla (setupScore kuralı).
@@ -1004,72 +968,9 @@ function v3Of(series, s, ctx, snap) {
   catch { return null; }   // bilgi satırı kartı ya da kaydı durdurmaz
 }
 
-const SETUP_TXT = { v3_rsi1m: '1dk RSI ≥85', v3_bb15: '15dk BB %B>1', v3_stoch5: '5dk Stoch aşağı', v3_vol3: '3dk hacim ≥3 kat', v3_liq: 'short likidasyon' };
-/** "⭐ v3 kurulumu: S 4/5 (…) · pompa %6.3" — sağlanan bayraklar adlarıyla */
-function setupText(su) {
-  const fl = (su.flags || []).map(k => SETUP_TXT[k] || k).join(' · ');
-  return `⭐ v3 kurulumu: S ${su.S}/5${fl ? ` (${fl})` : ''} · pompa %${Number.isFinite(su.pumpPct) ? su.pumpPct.toFixed(1) : '—'}`;
-}
-
-/**
- * ⭐ v3 B kurulum kartı (canlı ve backtest ortak). `setup` = drops.takeSetup(sym) (aday anındaki karar), `card` = aynı mumun step() kartı.
- *   · setupCards kapalı ya da setup yok → card aynen döner (hiçbir değişiklik yok).
- *   · aynı mumda normal kart varsa: ikinci kart yok, o karta ⭐ satırı + #KURULUM, trig.setup = true, sesli.
- *   · yoksa: snap.ok / seri "derece yükselmeli" kuralı aranmadan yeni kart (bypassBy 'setup'); seri durumu değişmez (commitExtra).
- * Derece hesabı aynen evaluate()'ten gelir.
- */
-function setupCard(series, s, tracker, ctx = {}, setup = null, card = null) {
-  if (!setup || s.setupCards === false) return card;
-  if (SETUP_RSI_REQUIRED && card && card.snap?.rsiOk !== true) return card;   // RSI şartı (kart hattının snap.rsiOk'u) yoksa ⭐ yok
-  const info = { S: setup.S, flags: [...(setup.flags || [])], pumpPct: setup.pumpPct };
-  const line = setupText(setup);
-  if (card) {
-    if (card.trig.setup) return card;
-    card.trig.setup = true;
-    card.setup = info;
-    card.news.unshift(line);
-    card.tags.push('#KURULUM');
-    card.silent = false;
-    return card;
-  }
-  if (!series.ready()) return null;
-  const sym = series.symbol;
-  const snap = evaluate(series, s, ctx, true);
-  if (SETUP_RSI_REQUIRED && snap.rsiOk !== true) return null;   // RSI şartı: 3m/5m/15m'den en az minTFs tanesinde RSI ≥ rsiMin (evaluate)
-  if (ctx.isMuted && ctx.isMuted(sym, snap.t)) return null;
-  const trig = { tfs: [], burst: null, inSeries: false, sfp: null, move: null, setup: true };
-  const news = [line, ...tracker.news(sym, snap, trig, s)];
-  const seq = tracker.commitExtra(sym, snap);
-  const followed = ctx.isFollowed ? ctx.isFollowed(sym) : false;
-  const dip = snap.level?.zone === 'dip';
-  const tags = [
-    `#${sym}`, `#DERECE${snap.grade}`,
-    snap.level ? (dip ? '#DIRENCTE' : '#YAKLASIYOR') : null,
-    '#KURULUM',
-    snap.discovery ? '#FIYATKESFI' : null,
-    Math.max(snap.neg?.['1m']?.count ?? 0, snap.neg?.['3m']?.count ?? 0) >= 2 ? '#NEGTEPE' : null,
-    snap.sepOk ? '#AYRISMA' : null,
-    followed ? '#TAKIP' : null,
-  ].filter(Boolean);
-  return {
-    id: `${sym}-${snap.t}`, symbol: sym, seq, t: snap.t, price: snap.price,
-    snap, news, trig, tags, followed, inSeries: false,
-    moveStats: tracker.moveStats(sym, snap.t),
-    grade: snap.grade,
-    v3: v3Of(series, s, ctx, snap),
-    setup: info,
-    snapOk: snap.ok ? 1 : 0,
-    snapFails: (snap.fails || []).join('|'),
-    filterBypass: snap.ok ? 0 : 1,
-    bypassBy: snap.ok ? '' : 'setup',
-    gradeAudit: gradeAudit(snap, s),
-    silent: false,
-  };
-}
-
 function movePct(prevClose, prevT, c) {
   const base = prevClose > 0 && prevT === c.t - MIN ? prevClose : c.o;
   return base > 0 ? (c.c - base) / base * 100 : null;
 }
 
-module.exports = { seriesLevelCheck, v3Of, SETUP_RSI_REQUIRED, setupCard, setupText, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeV4From, zoneConds, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };
+module.exports = { seriesLevelCheck, v3Of, macdState, stochState, rsiOf, findHiddenPU, findGoldenCross, volStats, emaRide, moveText, evaluate, step, createTracker, detectBurst, burstCounts, takerNet, burstAt, pickLevel, levelsOf, detectSfp, discoveryOf, negPeaks, movePct, volGrade, rsiGrade, gradeOf, gradeFromCount, GRADE_V4_CUTS, gradeV4From, zoneConds, gradeOldOf, gradeV2Of, gradeAudit, gradeConds, checklist, circles, dirColor, RSI_TFS, separationPct };
