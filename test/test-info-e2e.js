@@ -448,11 +448,12 @@ const results = []; const ok = s => results.push('✅ ' + s);
     // biten dip kaydı YOK (dip adayının 240 dk sonrası mock süresinde dolmaz) — ikisi de veritabanıyla birlikte doğrulanır
     const nDip = db.prepare('SELECT COUNT(*) AS n FROM dips').get().n, nST = db.prepare('SELECT COUNT(*) AS n FROM stouches').get().n;
     assert.strictEqual(nDip, 0, 'mock: biten dip kaydı yok'); assert(nST > 0, 'mock: destek teması kaydı var');
-    // uzunlar.csv (15.12.2026): canlı döngü VWAP −2σ/−3σ temasında long kurulum kaydı yazar (cards kind 'long'; Telegram'a gitmez)
+    // uzunlar.csv (15.12.2026): canlı döngü VWAP −2σ/−3σ temasında long kurulum kaydı yazar (cards kind 'long'; Telegram'a gitmez).
+    // Mock veri gerçek saate göre üretildiği için günlük VWAP (00:00 UTC'de sıfırlanır) bandına temas günün saatine bağlı:
+    // kayıt varsa dosya var ve satır sayısı tutar, yoksa dosya açılmaz (deterministik kapsam: test-long-setup)
     const nLong = db.prepare("SELECT COUNT(*) AS n FROM cards WHERE kind = 'long'").get().n;
-    assert(nLong > 0, 'mock: long kurulum kaydı var');
-    assert.deepStrictEqual(Object.keys(Z), ['tepeler.csv', 'yollar.csv', 'destekler.csv', 'uzunlar.csv', 'kartlar.csv', 'temaslar.csv']);
-    assert.strictEqual(Z['uzunlar.csv'].split('\n').filter(Boolean).length, nLong + 1, 'uzunlar.csv satır sayısı = long kaydı');
+    assert.deepStrictEqual(Object.keys(Z), ['tepeler.csv', 'yollar.csv', 'destekler.csv', ...(nLong ? ['uzunlar.csv'] : []), 'kartlar.csv', 'temaslar.csv']);
+    if (nLong) assert.strictEqual(Z['uzunlar.csv'].split('\n').filter(Boolean).length, nLong + 1, 'uzunlar.csv satır sayısı = long kaydı');
     assert(Number(tg.docs[d0].chat_id) === ADMIN && Object.values(Z).every(t => /^\uFEFF?(id|symbol),/.test(t)), 'özelden zip: ' + Object.values(Z).map(t => t.slice(0, 20)).join(' | '));
     const kc = Z['kartlar.csv'].split('\n').filter(Boolean);
     assert(kc.length === cards.length + 1 && kc[0].includes('rsi_3m') && kc[0].includes('fwd_60_low'), 'kartlar.csv: ' + kc[0].slice(0, 200));
