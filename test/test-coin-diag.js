@@ -18,10 +18,17 @@ function mkSeries(name, pumps) {
 const pumped = mkSeries('PUMPUSDT', [{ at: 41 * 1440 - 300, len: 340, rate: 0.0011, vol: 3, dumpLen: 0 }]);
 const flat = mkSeries('FLATUSDT', []);
 const base = { ...cfg.info, levelRequired: false, sepRequired: false, confRequired: false, macdRequired: false };
+// Telegram HTML parse_mode: '<' yalnız izinli etiket açar, '&' yalnız varlık başlatır
+// (15.12.2026: "RSI (1/3 < 2)" → 400 "Unsupported start tag" ve mesaj atlandı)
+const assertTgHtml = html => {
+  const bad = html.match(/<(?!\/?(b|i|u|s|code|pre|a)[\s>])|&(?!(lt|gt|amp|quot|#\d+);)/g);
+  assert(!bad, `kaçışlanmamış HTML karakteri: ${bad && bad.join(' ')}`);
+};
 const run = (x, s, extra = {}) => {
   const snap = eng.evaluate(x.S, s, {}, true);
   const tracker = extra.tracker || eng.createTracker();
   const html = coinDiag({ sym: x.S.symbol, sr: x.S, snap, s, now: x.now, topics: {}, ...extra, tracker });
+  assertTgHtml(html);
   return { snap, html, tracker };
 };
 
@@ -123,6 +130,7 @@ let okRes;
   const snap = eng.evaluate(pumped.S, sOk, {}, true);
   snap.level = { name: '<i>X</i> & Y', value: 1, dist: -0.5, kind: 'x' };
   const html = coinDiag({ sym: 'A<B>&USDT', sr: pumped.S, snap, s: { ...sOk, levelRequired: true }, tracker: eng.createTracker(), now: pumped.now, topics: {} });
+  assertTgHtml(html);
   assert(html.length <= 3900, 'uzunluk ' + html.length);
   assert(!/A<B>/.test(html) && html.includes('A&lt;B&gt;&amp;USDT') && !html.includes('<i>X</i>') && html.includes('&lt;i&gt;X&lt;/i&gt; &amp; Y'));
   const tags = html.match(/<\/?[a-z]+>/g) || [];
