@@ -452,7 +452,7 @@ Kart ne zaman gelir: 3m/5m/15m'den en az <b>${settings.get().minTFs}</b> tanesin
       const days = Math.max(1, Math.min(90, Number(args) || 7));
       const rows = store.since(Date.now() - days * 86_400_000).map(rowToStat);
       const cards = rows.filter(r => r.kind === 'card'), moves = rows.filter(r => r.kind === 'move');
-      if (!rows.length) return `Son ${days} günde kayıt yok.`;
+      if (!cards.length && !moves.length) return `Son ${days} günde kayıt yok.`;   // long kurulum kaydı sayılmaz
       const cls = classTable(cards).filter(r => r.n > 0).map(r =>
         `${esc(r.name.trim())}: <b>${nLabel(r)}</b> · dip 5/15/30/60 ${[r.low5, r.low15, r.low30, r.low60].map(v => pct(v, 1)).join(' / ')} · tepe60 ${pct(r.high60, 1)} · son60 ${pct(r.close60, 1)}`);
       const mv = [['▲ yükseliş', moves.filter(m => m.movePct > 0)], ['▼ düşüş', moves.filter(m => m.movePct < 0)]].map(([k, a]) => {
